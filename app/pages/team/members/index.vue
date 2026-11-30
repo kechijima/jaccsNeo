@@ -341,8 +341,9 @@ const filteredGroups = computed<GroupRow[]>(() => {
 
       <div v-if="isGroupExpanded(group.id)">
         <div v-for="kumiai in group.kumiais" :key="kumiai.name">
-          <div class="px-5 py-2 bg-gray-50 border-y border-gray-100">
+          <div class="px-5 py-2 bg-gray-50 border-y border-gray-100 flex items-center gap-1.5">
             <p class="text-xs font-semibold text-gray-500">{{ kumiai.name }}</p>
+            <span class="text-xs text-gray-400">（{{ kumiai.members.length }}名）</span>
           </div>
           <div class="divide-y divide-gray-50">
             <NuxtLink
