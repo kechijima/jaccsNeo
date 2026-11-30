@@ -49,7 +49,11 @@ messaging.onBackgroundMessage((payload) => {
   self.registration.showNotification(title, {
     body,
     icon,
-    badge: '/icons/icon-192.png',
+    // badgeはAndroidのステータスバー等で単色マスク表示される小さいアイコン用で、
+    // 通常のicon-192.png（白背景・不透明）をそのまま使うと透過情報が無いため、
+    // 全体が塗りつぶされた四角形として表示されてしまう。ロゴ部分だけを白抜きにした
+    // 透過PNG（icon-badge.png）を別途用意し、こちらをbadgeに使う
+    badge: '/icons/icon-badge.png',
     data: { link },
   })
 })
