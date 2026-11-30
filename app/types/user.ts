@@ -93,6 +93,9 @@ export interface AppUser {
   lastNameKana?:   string
   firstNameKana?:  string
   mobile?:         string
+  // 連絡用メールアドレス。ログイン用メールアドレス（email、Firebase Authと連動）とは別に、
+  // 他のメンバーが連絡を取るための情報として本人が自由に編集・公開できる任意項目
+  contactEmail?:   string
   employeeId?:     string
   joinDate?:       string   // YYYY-MM-DD
   birthday?:       string   // YYYY-MM-DD

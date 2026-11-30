@@ -86,6 +86,7 @@ const form = reactive({
   lastNameKana: '',
   firstNameKana: '',
   mobile: '',
+  contactEmail: '',
   groupId: '',
   employeeId: '',
   joinDate: '',
@@ -138,6 +139,7 @@ const loadForm = () => {
   form.lastNameKana = u.lastNameKana ?? ''
   form.firstNameKana = u.firstNameKana ?? ''
   form.mobile = u.mobile ?? ''
+  form.contactEmail = u.contactEmail ?? ''
   form.groupId = u.groupId ?? ''
   form.employeeId = u.employeeId ?? ''
   form.joinDate = u.joinDate ?? ''
@@ -379,9 +381,14 @@ const titleBadgeIcon = computed(() => TITLE_BADGE_ICONS[user.value?.position as 
 
           <!-- 連絡先 -->
           <div>
-            <label class="block text-xs font-medium text-gray-500 mb-1">メールアドレス</label>
+            <label class="block text-xs font-medium text-gray-500 mb-1">通知用メールアドレス（ログインメールアドレス）</label>
             <input :value="user.email" type="email" class="input-field text-sm bg-gray-50" disabled />
-            <p class="mt-1 text-xs text-gray-400">ログインメールアドレスは管理者にご相談ください</p>
+            <p class="mt-1 text-xs text-gray-400">システム通知の送信先です。変更する場合は管理者にご相談ください</p>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-gray-500 mb-1">連絡用メールアドレス</label>
+            <input v-model="form.contactEmail" type="text" class="input-field text-sm" placeholder="他のメンバーへ公開する連絡先" />
+            <p class="mt-1 text-xs text-gray-400">他のメンバーがプロフィールから確認できる、連絡用の任意のメールアドレスです</p>
           </div>
           <div>
             <label class="block text-xs font-medium text-gray-500 mb-1">携帯電話</label>
