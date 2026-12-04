@@ -3,21 +3,66 @@ import { exportApoToExcel, downloadExcel } from '~/utils/csvCustomer'
 import { useCustomerStore } from '~/composables/useCustomerStore'
 import { useOperationLog } from '~/composables/useOperationLog'
 import { useUsers } from '~/composables/useUsers'
+import { useDataScope } from '~/composables/useDataScope'
+import { useServices } from '~/composables/useServices'
+import { useLifeInsuranceCases } from '~/composables/useLifeInsuranceCases'
 import { useAuthStore } from '~/stores/auth'
 import type { Customer } from '~/types/customer'
+import { SERVICE_LABELS } from '~/types/service'
 
 definePageMeta({ middleware: ['auth'] })
 
 const { fetchMyCustomers } = useCustomerStore()
 const { fetchUsers } = useUsers()
+const { fetchCaseLinksForCustomers } = useServices()
+const { fetchCustomerIdsWithCases: fetchLifeInsuranceCustomerIds } = useLifeInsuranceCases()
 const authStore = useAuthStore()
 
-// ── 閲覧範囲はロールによらず常にログインユーザー自身の担当顧客のみ ──────────
+// ── 分析対象者の選択 ────────────────────────────────────────────────────
+// 一般ユーザーは常に自分自身が分析対象（他人は選べない）。EM2以上は自分が
+// サポートする配下メンバーから、理事会・システム管理者は全メンバーから選べる
+const { scopedFpUids, ensureScope } = useDataScope()
+await ensureScope()
+
+const targetOptions = ref<{ uid: string; displayName: string }[]>([])
+onMounted(async () => {
+  if (scopedFpUids.value === null) {
+    const users = await fetchUsers().catch(() => [])
+    targetOptions.value = users.filter(u => !u.isWithdrawn).map(u => ({ uid: u.uid, displayName: u.displayName }))
+  } else if (scopedFpUids.value.size > 1) {
+    const users = await fetchUsers().catch(() => [])
+    targetOptions.value = users.filter(u => !u.isWithdrawn && scopedFpUids.value!.has(u.uid)).map(u => ({ uid: u.uid, displayName: u.displayName }))
+  }
+})
+const showTargetSelector = computed(() => targetOptions.value.length > 1)
+const targetSelectOptions = computed(() => targetOptions.value.map(u => ({ id: u.uid, label: u.displayName })))
+
+const targetUid = ref(authStore.user?.uid ?? '')
+const targetDisplayName = computed(() =>
+  targetOptions.value.find(u => u.uid === targetUid.value)?.displayName ?? authStore.user?.displayName ?? '',
+)
+
+// ── 選択中の対象者の顧客データ ──────────────────────────────────────────
 // （全件取得だと読み込みが重いため、Firestore側でassignedFpId/assignedFpNameに
 // よる絞り込みクエリを使う。顧客一覧全体の取得は行わない）
 const customers = ref<Customer[]>([])
-customers.value = await fetchMyCustomers(authStore.user?.uid ?? '', authStore.user?.displayName)
-const scopeMessage = '自分のアポ状況を分析できます'
+const customersLoading = ref(false)
+const loadCustomersForTarget = async () => {
+  customersLoading.value = true
+  try {
+    customers.value = await fetchMyCustomers(targetUid.value, targetDisplayName.value)
+  } finally {
+    customersLoading.value = false
+  }
+}
+await loadCustomersForTarget()
+watch(targetUid, loadCustomersForTarget)
+
+const scopeMessage = computed(() =>
+  targetUid.value === authStore.user?.uid
+    ? '自分のアポ状況を分析できます'
+    : `${targetDisplayName.value}さんのアポ状況を分析しています`,
+)
 
 const parse = (dateStr?: string) => (dateStr ? new Date(dateStr) : null)
 
@@ -28,38 +73,10 @@ const apoCustomers = computed<Customer[]>(() => customers.value.filter(c =>
   c.status1 === 'アポ調整中',
 ))
 
-// ── 自分の全顧客（アポの有無に関わらず、属性分析の母集団） ──────────────────
-const scopedAllCustomers = computed<Customer[]>(() => customers.value)
-
-// 担当者名の解決: assignedFpNameには、CSVインポート時にメールアドレスが
-// ユーザーと突き合わせできなかった場合の名残で、名前ではなくメールアドレスの
-// 文字列がそのまま入っている古いデータが混在している。assignedFpId（UID）が
-// 現在のユーザーと一致すればそちらの表示名を優先し、一致しない場合のみ
-// assignedFpNameの値（メールアドレスの場合もある）にフォールバックする
-const usersByUid = ref(new Map<string, string>())
-onMounted(async () => {
-  const users = await fetchUsers().catch(() => [])
-  usersByUid.value = new Map(users.map(u => [u.uid, u.displayName]))
-})
-const resolvedFpName = (c: Customer): string =>
-  (c.assignedFpId && usersByUid.value.get(c.assignedFpId)) || c.assignedFpName || '担当未設定'
-
-// 分析対象は常に自分のみのため、FP選択は不要（showFpSelectorは常にfalse）
-const selectedFp = ref('')
-const fpOptions = computed(() =>
-  [...new Set(scopedAllCustomers.value.map(resolvedFpName))].sort()
-)
-const showFpSelector = computed(() => fpOptions.value.length > 1)
-const fpSelectOptions = computed(() => fpOptions.value.map(fp => ({ id: fp, label: fp })))
-
-// 分析対象FPが選択されている場合のみ、その担当者の顧客に絞り込む
-// （showFpSelectorがtrue、かつ実際に選んだ場合のみ発生する）
-const targetAllCustomers = computed<Customer[]>(() =>
-  selectedFp.value ? scopedAllCustomers.value.filter(c => resolvedFpName(c) === selectedFp.value) : scopedAllCustomers.value,
-)
-const targetApoCustomers = computed<Customer[]>(() =>
-  selectedFp.value ? apoCustomers.value.filter(c => resolvedFpName(c) === selectedFp.value) : apoCustomers.value,
-)
+// 分析対象（選択中の対象者の顧客そのもの。取得時点でFirestore側で既に
+// 絞り込み済みのため、以前あったクライアント側の再絞り込みは不要）
+const targetAllCustomers = computed<Customer[]>(() => customers.value)
+const targetApoCustomers = computed<Customer[]>(() => apoCustomers.value)
 
 const BAR_COLORS = ['bg-primary-500', 'bg-sky-500', 'bg-amber-400', 'bg-emerald-500', 'bg-rose-400', 'bg-purple-400', 'bg-gray-400']
 
@@ -123,31 +140,65 @@ const sortByCountDesc = (rows: ReturnType<typeof toRatioRows>) => rows.sort((a, 
 const status1Stats = computed(() => sortByCountDesc(toRatioRows(targetAllCustomers.value, c => c.status1 ?? '')))
 const status2Stats = computed(() => sortByCountDesc(toRatioRows(targetAllCustomers.value, c => c.status2 ?? '')))
 
-// ── 加入済みサービスの内訳（クロスセル分析）。保有している（値が設定されている）
-// 顧客数が多い順に表示する。表示名は顧客詳細ページ（customers/[id]/index.vue）の
-// サービスラベルと揃える
-const SERVICE_LABELS_FOR_ANALYSIS: Record<string, string> = {
-  lifeInsurance: '生命保険', fireInsurance: '火災保険', autoInsurance: '自動車保険',
-  realEstateRental: '不動産（賃貸）', realEstateSale: '不動産（売買）',
-  communication: '通信', travel: '旅行', auto: '自動車', utilities: '光熱費',
-  solar: '太陽光', moving: '引越し', furniture: '家具・家電', jobChange: '転職',
-  renovation: '住宅リフォーム', carInspection: '車検', legal: '法務関係',
-  inheritance: '相続関係', bridal: 'ブライダル', funeral: 'お葬式', grave: 'お墓',
-  will: '公正証書遺言', inheritanceMeasures: '相続対策', loanSupport: '融資申請サポート',
-  ma: 'M&A', waterServer: 'ウォーターサーバー',
+// ── ワン→ツー移行率 ────────────────────────────────────────────────────
+// ワンの状況・日付のいずれかが記載されていれば「ワンが記録されている」状態とし、
+// そのうちツーの状況・日付のいずれかも記載されていれば「移行済み」とみなす
+const hasOneRecorded = (c: Customer): boolean => !!(c.status1 || c.appointment1?.date)
+const hasTwoRecorded = (c: Customer): boolean => !!(c.status2 || c.appointment2?.date)
+const conversionStats = computed(() => {
+  const base = targetAllCustomers.value.filter(hasOneRecorded)
+  const converted = base.filter(hasTwoRecorded)
+  return {
+    base: base.length,
+    converted: converted.length,
+    notConverted: base.length - converted.length,
+    rate: base.length ? Math.round((converted.length / base.length) * 1000) / 10 : 0,
+  }
+})
+
+// ── 売上への移行率（各アプリへの紐づけ状況） ────────────────────────────
+// 顧客の自己申告データ（services）ではなく、実際の案件レコード（customers/{id}/
+// services/{type}/cases、生命保険のみ専用コレクション）の有無で「本当に売上に
+// 繋がっているか」を集計する。対象者・対象顧客が変わるたびに取得し直す
+const linkStatsLoading = ref(false)
+const customerLinkedTypes = ref<Map<string, Set<string>>>(new Map())
+const loadLinkStats = async () => {
+  const ids = targetAllCustomers.value.map(c => c.id)
+  linkStatsLoading.value = true
+  try {
+    const [caseLinks, liIds] = await Promise.all([
+      fetchCaseLinksForCustomers(ids),
+      fetchLifeInsuranceCustomerIds(ids),
+    ])
+    const merged = new Map<string, Set<string>>(caseLinks)
+    for (const id of liIds) {
+      if (!merged.has(id)) merged.set(id, new Set())
+      merged.get(id)!.add('lifeInsurance')
+    }
+    customerLinkedTypes.value = merged
+  } finally {
+    linkStatsLoading.value = false
+  }
 }
-const serviceStats = computed(() => {
+watch(targetAllCustomers, loadLinkStats, { immediate: true })
+
+const linkOverallStats = computed(() => {
+  const total = targetAllCustomers.value.length
+  const linked = targetAllCustomers.value.filter(c => (customerLinkedTypes.value.get(c.id)?.size ?? 0) > 0).length
+  return { total, linked, rate: total ? Math.round((linked / total) * 1000) / 10 : 0 }
+})
+
+const linkByAppStats = computed(() => {
   const total = targetAllCustomers.value.length
   const counts: Record<string, number> = {}
   for (const c of targetAllCustomers.value) {
-    for (const [key, value] of Object.entries(c.services ?? {})) {
-      if (!value) continue
-      counts[key] = (counts[key] ?? 0) + 1
+    for (const type of customerLinkedTypes.value.get(c.id) ?? []) {
+      counts[type] = (counts[type] ?? 0) + 1
     }
   }
   return Object.entries(counts)
     .map(([key, count]) => ({
-      label: SERVICE_LABELS_FOR_ANALYSIS[key] ?? key,
+      label: SERVICE_LABELS[key] ?? key,
       count,
       pct: total ? Math.round((count / total) * 1000) / 10 : 0,
     }))
@@ -202,19 +253,20 @@ const handleExport = async () => {
         フォロー表出力
       </button>
     </div>
+    <p class="text-xs text-gray-400 -mt-2">このページでは集計結果のみを表示します。1件ずつの詳細な確認は「フォロー表出力」のExcelをご利用ください</p>
 
-    <!-- 分析対象FP（閲覧範囲内で複数人いる場合のみ表示。件数が多くても検索できるコンボボックス） -->
-    <div v-if="showFpSelector" class="flex items-center gap-2">
+    <!-- 分析対象者（EM2以上は配下メンバー、理事会・管理者は全員から選べる。一般は自分のみのため非表示） -->
+    <div v-if="showTargetSelector" class="flex items-center gap-2">
       <span class="text-xs text-gray-400 shrink-0">分析対象</span>
       <div class="w-64">
         <SearchableSelect
-          v-model="selectedFp"
-          :items="fpSelectOptions"
-          placeholder="自分の担当すべて"
-          clear-label="自分の担当すべて"
-          search-placeholder="担当者名で検索..."
+          v-model="targetUid"
+          :items="targetSelectOptions"
+          placeholder="対象者を選択..."
+          search-placeholder="名前で検索..."
         />
       </div>
+      <Icon v-if="customersLoading" name="heroicons:arrow-path" class="h-4 w-4 text-gray-400 animate-spin" />
     </div>
 
     <!-- 顧客属性分析（性別・段数） -->
@@ -340,25 +392,50 @@ const handleExport = async () => {
       </div>
     </div>
 
-    <!-- 加入済みサービスの内訳（クロスセル分析） -->
+    <!-- ワン→ツー移行率 -->
+    <div class="card p-5 space-y-4">
+      <h2 class="font-semibold text-gray-900 flex items-center gap-2">
+        <Icon name="heroicons:arrow-trending-up" class="h-5 w-5 text-primary-500" />
+        ワン→ツー移行率
+      </h2>
+      <div v-if="conversionStats.base === 0" class="text-sm text-gray-400 text-center py-6">ワンが記録されている顧客がいません</div>
+      <template v-else>
+        <div class="flex items-end gap-4">
+          <p class="text-4xl font-bold text-primary-600">{{ conversionStats.rate }}<span class="text-lg font-normal text-gray-400 ml-0.5">%</span></p>
+          <p class="text-xs text-gray-500 pb-1.5">ワン記録 {{ conversionStats.base }}件中 {{ conversionStats.converted }}件がツーへ移行済み（未移行 {{ conversionStats.notConverted }}件）</p>
+        </div>
+        <div class="h-2.5 rounded-full bg-gray-100 overflow-hidden">
+          <div class="h-full rounded-full bg-primary-500 transition-all" :style="{ width: `${conversionStats.rate}%` }" />
+        </div>
+      </template>
+    </div>
+
+    <!-- 売上への移行率（各アプリへの紐づけ状況） -->
     <div class="card p-5 space-y-4">
       <h2 class="font-semibold text-gray-900 flex items-center gap-2">
         <Icon name="heroicons:squares-2x2" class="h-5 w-5 text-primary-500" />
-        加入済みサービスの内訳
-        <span class="text-gray-400 font-normal text-xs ml-1">{{ targetAllCustomers.length }}件中</span>
+        売上への移行率
+        <Icon v-if="linkStatsLoading" name="heroicons:arrow-path" class="h-4 w-4 text-gray-400 animate-spin" />
+        <span class="text-gray-400 font-normal text-xs ml-1">いずれかのアプリに案件がある顧客の割合</span>
       </h2>
-      <div v-if="serviceStats.length === 0" class="text-sm text-gray-400 text-center py-6">データがありません</div>
-      <div v-else class="grid sm:grid-cols-2 gap-x-6 gap-y-2.5">
-        <div v-for="s in serviceStats" :key="s.label">
-          <div class="flex items-center justify-between text-xs text-gray-600 mb-1">
-            <span class="font-medium">{{ s.label }}</span>
-            <span>{{ s.count }}件（{{ s.pct }}%）</span>
-          </div>
-          <div class="h-2 rounded-full bg-gray-100 overflow-hidden">
-            <div class="h-full rounded-full bg-primary-500 transition-all" :style="{ width: `${s.pct}%` }" />
+      <div v-if="linkOverallStats.total === 0" class="text-sm text-gray-400 text-center py-6">データがありません</div>
+      <template v-else>
+        <div class="flex items-end gap-4">
+          <p class="text-4xl font-bold text-primary-600">{{ linkOverallStats.rate }}<span class="text-lg font-normal text-gray-400 ml-0.5">%</span></p>
+          <p class="text-xs text-gray-500 pb-1.5">{{ linkOverallStats.total }}件中 {{ linkOverallStats.linked }}件が何らかのアプリに紐づいています</p>
+        </div>
+        <div v-if="linkByAppStats.length > 0" class="grid sm:grid-cols-2 gap-x-6 gap-y-2.5 pt-2 border-t border-gray-100">
+          <div v-for="s in linkByAppStats" :key="s.label">
+            <div class="flex items-center justify-between text-xs text-gray-600 mb-1">
+              <span class="font-medium">{{ s.label }}</span>
+              <span>{{ s.count }}件（{{ s.pct }}%）</span>
+            </div>
+            <div class="h-2 rounded-full bg-gray-100 overflow-hidden">
+              <div class="h-full rounded-full bg-primary-500 transition-all" :style="{ width: `${s.pct}%` }" />
+            </div>
           </div>
         </div>
-      </div>
+      </template>
     </div>
 
   </div>

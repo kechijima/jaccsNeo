@@ -167,6 +167,36 @@ export const useServices = () => {
     return Object.fromEntries(results)
   }
 
+  // ===== 指定した顧客群が、各サービスタイプにどれだけ紐づいているか =====
+  // アポ状況分析の「売上への移行率」向け。顧客1人ずつ19アプリ分を問い合わせると
+  // 件数が掛け算で膨らむため、collectionGroupクエリのcustomerId（in検索）で
+  // 一括取得する（単一条件の等価検索のみのため複合インデックスは不要）。
+  // lifeInsuranceは対象外（呼び出し側でuseLifeInsuranceCases側の結果と合算する）
+  const CHUNK_SIZE = 30
+  const chunkIds = (arr: string[]): string[][] => {
+    const out: string[][] = []
+    for (let i = 0; i < arr.length; i += CHUNK_SIZE) out.push(arr.slice(i, i + CHUNK_SIZE))
+    return out
+  }
+  const fetchCaseLinksForCustomers = async (customerIds: string[]): Promise<Map<string, Set<ServiceType>>> => {
+    const result = new Map<string, Set<ServiceType>>()
+    if (customerIds.length === 0) return result
+    const snaps = await Promise.all(
+      chunkIds(customerIds).map(ids => getDocs(query(collectionGroup($db, 'cases'), where('customerId', 'in', ids)))),
+    )
+    for (const snap of snaps) {
+      for (const d of snap.docs) {
+        const data = d.data()
+        const customerId = data.customerId as string
+        const serviceType = data.serviceType as ServiceType
+        if (!customerId || !serviceType) continue
+        if (!result.has(customerId)) result.set(customerId, new Set())
+        result.get(customerId)!.add(serviceType)
+      }
+    }
+    return result
+  }
+
   // ===== 全サービスタイプのサマリー =====
   const fetchAllServiceSummaries = async (customerId: string) => {
     const results = await Promise.all(
@@ -279,6 +309,7 @@ export const useServices = () => {
     fetchCasesPageForTypeFiltered,
     fetchCaseCountsForCustomer,
     fetchCaseCountsByType,
+    fetchCaseLinksForCustomers,
     fetchAllServiceSummaries,
     fetchCase,
     createCase,

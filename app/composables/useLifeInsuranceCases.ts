@@ -83,6 +83,26 @@ export const useLifeInsuranceCases = () => {
     return snap.data().count
   }
 
+  // 指定した顧客群のうち、生命保険の案件を1件以上持つ顧客IDの集合を返す
+  // （アポ状況分析の「売上への移行率」で、useServices().fetchCaseLinksForCustomers()と合算する）
+  const CHUNK_SIZE = 30
+  const fetchCustomerIdsWithCases = async (customerIds: string[]): Promise<Set<string>> => {
+    const result = new Set<string>()
+    if (customerIds.length === 0) return result
+    const chunks: string[][] = []
+    for (let i = 0; i < customerIds.length; i += CHUNK_SIZE) chunks.push(customerIds.slice(i, i + CHUNK_SIZE))
+    const snaps = await Promise.all(
+      chunks.map(ids => getDocs(query(collection($db, COLLECTION), where('customerId', 'in', ids)))),
+    )
+    for (const snap of snaps) {
+      for (const d of snap.docs) {
+        const customerId = d.data().customerId as string
+        if (customerId) result.add(customerId)
+      }
+    }
+    return result
+  }
+
   const getById = (id: Ref<string> | string) =>
     computed(() => cases.value.find(c => c.id === unref(id)) ?? null)
 
@@ -130,5 +150,8 @@ export const useLifeInsuranceCases = () => {
     return count
   }
 
-  return { cases, loading, loaded, fetchAll, getByCustomerId, getById, create, update, remove, seedFromStatic, fetchCountForCustomer }
+  return {
+    cases, loading, loaded, fetchAll, getByCustomerId, getById, create, update, remove, seedFromStatic,
+    fetchCountForCustomer, fetchCustomerIdsWithCases,
+  }
 }
