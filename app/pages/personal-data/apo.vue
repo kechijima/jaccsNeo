@@ -143,10 +143,12 @@ const conversionStats = computed(() => {
 // services/{type}/cases、生命保険のみ専用コレクション）の有無で「本当に売上に
 // 繋がっているか」を集計する。対象者・対象顧客が変わるたびに取得し直す
 const linkStatsLoading = ref(false)
+const linkStatsError = ref('')
 const customerLinkedTypes = ref<Map<string, Set<string>>>(new Map())
 const loadLinkStats = async () => {
   const ids = targetAllCustomers.value.map(c => c.id)
   linkStatsLoading.value = true
+  linkStatsError.value = ''
   try {
     const [caseLinks, liIds] = await Promise.all([
       fetchCaseLinksForCustomers(ids),
@@ -158,6 +160,15 @@ const loadLinkStats = async () => {
       merged.get(id)!.add('lifeInsurance')
     }
     customerLinkedTypes.value = merged
+  } catch (e) {
+    // 以前はここでエラーを握りつぶしていたため、Firestore側のインデックス未反映等の
+    // 問題が「紐づけ0件・0%」という誤解を招く表示になっていた。原因が分かるよう
+    // 画面にメッセージを出す
+    const msg = e instanceof Error ? e.message : String(e)
+    linkStatsError.value = msg.includes('requires an index')
+      ? '集計に必要なデータベースの設定（インデックス）がまだ反映されていない可能性があります。時間をおいて再度お試しください。'
+      : '売上への移行率の集計に失敗しました。時間をおいて再度お試しください。'
+    customerLinkedTypes.value = new Map()
   } finally {
     linkStatsLoading.value = false
   }
@@ -329,7 +340,8 @@ const handleExport = async () => {
         <Icon v-if="linkStatsLoading" name="heroicons:arrow-path" class="h-4 w-4 text-gray-400 animate-spin" />
         <span class="text-gray-400 font-normal text-xs ml-1">いずれかのアプリに案件がある顧客の割合</span>
       </h2>
-      <div v-if="linkOverallStats.total === 0" class="text-sm text-gray-400 text-center py-6">データがありません</div>
+      <div v-if="linkStatsError" class="text-sm text-amber-600 text-center py-6">{{ linkStatsError }}</div>
+      <div v-else-if="linkOverallStats.total === 0" class="text-sm text-gray-400 text-center py-6">データがありません</div>
       <template v-else>
         <div class="flex items-end gap-4">
           <p class="text-4xl font-bold text-primary-600">{{ linkOverallStats.rate }}<span class="text-lg font-normal text-gray-400 ml-0.5">%</span></p>
