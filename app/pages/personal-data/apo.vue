@@ -163,11 +163,13 @@ const loadLinkStats = async () => {
   } catch (e) {
     // 以前はここでエラーを握りつぶしていたため、Firestore側のインデックス未反映等の
     // 問題が「紐づけ0件・0%」という誤解を招く表示になっていた。原因が分かるよう
-    // 画面にメッセージを出す
+    // コンソールと画面の両方にメッセージを出す（画面には原因特定のため原文も表示する）
+    console.error('売上への移行率の集計に失敗しました', e)
     const msg = e instanceof Error ? e.message : String(e)
-    linkStatsError.value = msg.includes('requires an index')
+    const hint = msg.includes('requires an index')
       ? '集計に必要なデータベースの設定（インデックス）がまだ反映されていない可能性があります。時間をおいて再度お試しください。'
       : '売上への移行率の集計に失敗しました。時間をおいて再度お試しください。'
+    linkStatsError.value = `${hint}（詳細: ${msg}）`
     customerLinkedTypes.value = new Map()
   } finally {
     linkStatsLoading.value = false
