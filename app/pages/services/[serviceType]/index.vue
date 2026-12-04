@@ -109,7 +109,7 @@ const loadCustomersFor = async (cases: ServiceCase[]) => {
 // （以前は失敗時に0件のまま黙って表示されてしまい、原因が分かりにくかった）
 const describeLoadError = (e: unknown): string => {
   const msg = e instanceof Error ? e.message : String(e)
-  if (msg.includes('requires an index')) {
+  if (/requires an? .*index/i.test(msg)) {
     return '一覧の取得に必要なデータベースの設定（インデックス）がまだ反映されていない可能性があります。時間をおいて再度お試しいただくか、管理者にご確認ください。'
   }
   return '案件一覧の取得に失敗しました。時間をおいて再度お試しください。'
