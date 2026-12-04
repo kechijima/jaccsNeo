@@ -121,23 +121,12 @@ const stageStats = computed(() => {
   })
 })
 
-// ── 紹介元別構成（件数の多い順、未設定は末尾） ────────────────────────────
-const referralStats = computed(() => {
-  const rows = toRatioRows(targetAllCustomers.value, c => c.referralSource ?? '')
-  return rows.sort((a, b) => {
-    if (a.label === '未設定') return 1
-    if (b.label === '未設定') return -1
-    return b.count - a.count
-  })
-})
-
-// ── 活動状況別構成（状況（ワン）・状況（ツー）、件数の多い順、未設定は末尾） ──
+// ── 状況（ツー）別構成（件数の多い順、未設定は末尾） ────────────────────────
 const sortByCountDesc = (rows: ReturnType<typeof toRatioRows>) => rows.sort((a, b) => {
   if (a.label === '未設定') return 1
   if (b.label === '未設定') return -1
   return b.count - a.count
 })
-const status1Stats = computed(() => sortByCountDesc(toRatioRows(targetAllCustomers.value, c => c.status1 ?? '')))
 const status2Stats = computed(() => sortByCountDesc(toRatioRows(targetAllCustomers.value, c => c.status2 ?? '')))
 
 // ── ワン→ツー移行率 ────────────────────────────────────────────────────
@@ -306,54 +295,6 @@ const handleExport = async () => {
           <div v-for="(s, i) in stageStats" :key="s.label">
             <div class="flex items-center justify-between text-xs text-gray-600 mb-1">
               <span class="font-medium">{{ s.label === '未設定' ? s.label : `${s.label}段` }}</span>
-              <span>{{ s.count }}件（{{ s.pct }}%）</span>
-            </div>
-            <div class="h-2.5 rounded-full bg-gray-100 overflow-hidden">
-              <div
-                class="h-full rounded-full transition-all"
-                :class="BAR_COLORS[i % BAR_COLORS.length]"
-                :style="{ width: `${s.pct}%` }"
-              />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="card p-5 space-y-4">
-        <h2 class="font-semibold text-gray-900 flex items-center gap-2">
-          <Icon name="heroicons:megaphone" class="h-5 w-5 text-primary-500" />
-          紹介元別構成
-          <span class="text-gray-400 font-normal text-xs ml-1">{{ targetAllCustomers.length }}件</span>
-        </h2>
-        <div v-if="referralStats.length === 0" class="text-sm text-gray-400 text-center py-6">データがありません</div>
-        <div v-else class="space-y-2.5">
-          <div v-for="(r, i) in referralStats" :key="r.label">
-            <div class="flex items-center justify-between text-xs text-gray-600 mb-1">
-              <span class="font-medium">{{ r.label }}</span>
-              <span>{{ r.count }}件（{{ r.pct }}%）</span>
-            </div>
-            <div class="h-2.5 rounded-full bg-gray-100 overflow-hidden">
-              <div
-                class="h-full rounded-full transition-all"
-                :class="BAR_COLORS[i % BAR_COLORS.length]"
-                :style="{ width: `${r.pct}%` }"
-              />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="card p-5 space-y-4">
-        <h2 class="font-semibold text-gray-900 flex items-center gap-2">
-          <Icon name="heroicons:flag" class="h-5 w-5 text-primary-500" />
-          状況（ワン）別構成
-          <span class="text-gray-400 font-normal text-xs ml-1">{{ targetAllCustomers.length }}件</span>
-        </h2>
-        <div v-if="status1Stats.length === 0" class="text-sm text-gray-400 text-center py-6">データがありません</div>
-        <div v-else class="space-y-2.5">
-          <div v-for="(s, i) in status1Stats" :key="s.label">
-            <div class="flex items-center justify-between text-xs text-gray-600 mb-1">
-              <span class="font-medium">{{ s.label }}</span>
               <span>{{ s.count }}件（{{ s.pct }}%）</span>
             </div>
             <div class="h-2.5 rounded-full bg-gray-100 overflow-hidden">
