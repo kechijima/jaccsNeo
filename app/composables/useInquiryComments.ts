@@ -7,10 +7,12 @@ import {
   serverTimestamp, type DocumentData, type QueryDocumentSnapshot,
 } from 'firebase/firestore'
 import { useAuthStore } from '~/stores/auth'
+import type { InquiryAttachment } from '~/types/tools'
 
 export interface InquiryComment {
   id: string
   content: string
+  attachments?: InquiryAttachment[]
   authorUid: string
   authorName: string
   createdAt: Date
@@ -22,10 +24,11 @@ const toDate = (val: any): Date => val?.toDate?.() ?? (val instanceof Date ? val
 
 const toComment = (id: string, data: DocumentData): InquiryComment => ({
   id,
-  content:    data.content ?? '',
-  authorUid:  data.authorUid ?? '',
-  authorName: data.authorName ?? '',
-  createdAt:  toDate(data.createdAt),
+  content:     data.content ?? '',
+  attachments: data.attachments ?? [],
+  authorUid:   data.authorUid ?? '',
+  authorName:  data.authorName ?? '',
+  createdAt:   toDate(data.createdAt),
 })
 
 export const useInquiryComments = (inquiryId: string) => {
@@ -70,17 +73,18 @@ export const useInquiryComments = (inquiryId: string) => {
     }
   }
 
-  const addComment = async (content: string): Promise<void> => {
+  const addComment = async (content: string, attachments: InquiryAttachment[] = []): Promise<void> => {
     const authorUid = authStore.user?.uid ?? ''
     const authorName = authStore.user?.displayName ?? ''
     await addDoc(commentsCol(), {
       content,
+      attachments,
       authorUid,
       authorName,
       createdAt: serverTimestamp(),
     })
     comments.value = [...comments.value, {
-      id: `local-${Date.now()}`, content, authorUid, authorName, createdAt: new Date(),
+      id: `local-${Date.now()}`, content, attachments, authorUid, authorName, createdAt: new Date(),
     }]
   }
 

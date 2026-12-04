@@ -11,11 +11,18 @@ export const INQUIRY_STATUS_LABELS: Record<InquiryStatus, string> = {
   done:        '完了',
 }
 
+export interface InquiryAttachment {
+  name: string
+  url: string
+  size: number
+}
+
 export interface Inquiry {
   id: string
   subject: string
   content: string
   status: InquiryStatus
+  attachments?: InquiryAttachment[]
   createdByUid: string
   createdByName: string
   createdAt: Timestamp
@@ -25,6 +32,7 @@ export interface Inquiry {
 export interface InquiryForm {
   subject: string
   content: string
+  attachments?: InquiryAttachment[]
 }
 
 // ===================================================
