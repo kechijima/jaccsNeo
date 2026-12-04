@@ -6,6 +6,7 @@ import { useUsers } from '~/composables/useUsers'
 import { useDataScope } from '~/composables/useDataScope'
 import { useServices } from '~/composables/useServices'
 import { useLifeInsuranceCases } from '~/composables/useLifeInsuranceCases'
+import { useAppDefs } from '~/composables/useAppDefs'
 import { useAuthStore } from '~/stores/auth'
 import type { Customer } from '~/types/customer'
 import { SERVICE_LABELS } from '~/types/service'
@@ -16,7 +17,21 @@ const { fetchMyCustomers } = useCustomerStore()
 const { fetchUsers } = useUsers()
 const { fetchCaseLinksForCustomers } = useServices()
 const { fetchCustomerIdsWithCases: fetchLifeInsuranceCustomerIds } = useLifeInsuranceCases()
+const { appDefs, fetchAll: fetchAppDefs } = useAppDefs()
 const authStore = useAuthStore()
+
+// serviceTypeは固定の値（火災保険・自動車保険等）の他、アプリ管理（フォームビルダー）で
+// 作成したカスタムアプリのAppDefドキュメントIDがそのまま入っている場合がある。
+// その場合はSERVICE_LABELSに無いため、AppDefの表示名で解決する
+// （services/[serviceType]/index.vueのserviceLabelと同じ考え方）
+onMounted(() => { fetchAppDefs() })
+const appDefNameByServiceType = computed(() => {
+  const map = new Map<string, string>()
+  for (const a of appDefs.value) if (a.sourceServiceType) map.set(a.sourceServiceType, a.name)
+  return map
+})
+const resolveServiceLabel = (key: string): string =>
+  appDefNameByServiceType.value.get(key) ?? SERVICE_LABELS[key] ?? key
 
 // ── 分析対象者の選択 ────────────────────────────────────────────────────
 // 一般ユーザーは常に自分自身が分析対象（他人は選べない）。EM2以上は自分が
@@ -193,7 +208,7 @@ const linkByAppStats = computed(() => {
   }
   return Object.entries(counts)
     .map(([key, count]) => ({
-      label: SERVICE_LABELS[key] ?? key,
+      label: resolveServiceLabel(key),
       count,
       pct: total ? Math.round((count / total) * 1000) / 10 : 0,
     }))
