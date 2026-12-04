@@ -126,24 +126,38 @@ onMounted(async () => {
     const users = allUsers.filter(u => !u.isWithdrawn)
     allUsersRef.value = users
 
+    // 組合はグループに紐づくFirestoreのサブコレクションだが、メンバー本人の
+    // kumiaiIdが、自分のgroupIdとは別のグループに属する組合を指している
+    // ケースがある（人事異動等の名残）。グループ単位でしか組合を探さないと
+    // そうしたメンバーが毎回「未分類」になってしまうため、全グループの組合を
+    // 横断したIDベースのマップを用意し、どのグループの組合でも拾えるようにする
+    const kumiaiById = new Map<string, { name: string; isDissolved?: boolean }>()
+    for (const g of groupDefs) {
+      for (const k of g.kumiai) kumiaiById.set(k.id, { name: k.name, isDissolved: k.isDissolved })
+    }
+
     const built: GroupRow[] = []
 
     for (const g of groupDefs) {
       const groupMembers = users.filter(u => u.groupId === g.id)
       if (groupMembers.length === 0) continue
 
-      // グループ内を実際の組合（Firestoreのkumiaiサブコレクション）ごとに分ける。
-      // 解散済みの組合はメンバーがいても表示しない
-      const kumiaiRows: KumaiRow[] = g.kumiai
-        .filter(k => !k.isDissolved)
-        .map(k => ({
-          name: k.name,
-          members: groupMembers.filter(u => u.kumiaiId === k.id).map(u => toMemberRow(u, g.id)),
-        }))
+      // メンバーごとに実際のkumiaiId（他グループの組合を指している場合も含む）から
+      // 組合を特定し、組合ID単位でグルーピングする。組合IDが未設定・解散済み・
+      // 存在しない組合を指している場合のみ「未分類」にまとめる
+      const kumiaiGroups = new Map<string, { name: string; members: MemberRow[] }>()
+      const unclassified: AppUser[] = []
+      for (const u of groupMembers) {
+        const kumiai = u.kumiaiId ? kumiaiById.get(u.kumiaiId) : undefined
+        if (!kumiai || kumiai.isDissolved) {
+          unclassified.push(u)
+          continue
+        }
+        if (!kumiaiGroups.has(u.kumiaiId!)) kumiaiGroups.set(u.kumiaiId!, { name: kumiai.name, members: [] })
+        kumiaiGroups.get(u.kumiaiId!)!.members.push(toMemberRow(u, g.id))
+      }
 
-      // 組合IDが未設定・廃止済み組合を指しているなど、どの組合にも属さないメンバーは「未分類」にまとめる
-      const classifiedUids = new Set(kumiaiRows.flatMap(k => k.members.map(m => m.uid)))
-      const unclassified = groupMembers.filter(u => !classifiedUids.has(u.uid))
+      const kumiaiRows: KumaiRow[] = [...kumiaiGroups.values()]
       if (unclassified.length > 0) {
         kumiaiRows.push({ name: '未分類', members: unclassified.map(u => toMemberRow(u, g.id)) })
       }

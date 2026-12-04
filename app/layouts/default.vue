@@ -56,7 +56,9 @@ const navItems = computed(() => [
     ? [{ label: 'チーム', icon: 'heroicons:chart-bar', to: '/team', color: 'indigo' }]
     : []),
   { label: 'メンバー一覧',     icon: 'heroicons:users',                  to: '/team/members',   color: 'pink' },
-  { label: '申請',             icon: 'heroicons:document-check',         to: '/requests',       color: 'teal' },
+  ...(authStore.isSystemAdmin || authStore.isBoard
+    ? [{ label: '申請', icon: 'heroicons:document-check', to: '/requests', color: 'teal' }]
+    : []),
 ])
 
 // メニューごとに選択時の背景色を変える（従来は全メニュー共通で水色/primaryだった）。
@@ -585,6 +587,7 @@ const handleMarkAllRead = async () => {
                   リマインダー
                 </NuxtLink>
                 <NuxtLink
+                  v-if="authStore.isSystemAdmin || authStore.isBoard"
                   to="/requests"
                   class="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition"
                   :class="navActiveClass('/requests', 'teal')"

@@ -2,12 +2,14 @@
 import { exportApoToExcel, downloadExcel } from '~/utils/csvCustomer'
 import { useCustomerStore } from '~/composables/useCustomerStore'
 import { useOperationLog } from '~/composables/useOperationLog'
+import { useUsers } from '~/composables/useUsers'
 import { useAuthStore } from '~/stores/auth'
 import type { Customer } from '~/types/customer'
 
 definePageMeta({ middleware: ['auth'] })
 
 const { fetchMyCustomers } = useCustomerStore()
+const { fetchUsers } = useUsers()
 const authStore = useAuthStore()
 
 // ── 閲覧範囲はロールによらず常にログインユーザー自身の担当顧客のみ ──────────
@@ -16,9 +18,6 @@ const authStore = useAuthStore()
 const customers = ref<Customer[]>([])
 customers.value = await fetchMyCustomers(authStore.user?.uid ?? '', authStore.user?.displayName)
 const scopeMessage = '自分のアポ状況を分析できます'
-
-const now = new Date()
-const nextWeek = new Date(now.getTime() + 7 * 86400000)
 
 const parse = (dateStr?: string) => (dateStr ? new Date(dateStr) : null)
 
@@ -32,16 +31,35 @@ const apoCustomers = computed<Customer[]>(() => customers.value.filter(c =>
 // ── 自分の全顧客（アポの有無に関わらず、属性分析の母集団） ──────────────────
 const scopedAllCustomers = computed<Customer[]>(() => customers.value)
 
+// 担当者名の解決: assignedFpNameには、CSVインポート時にメールアドレスが
+// ユーザーと突き合わせできなかった場合の名残で、名前ではなくメールアドレスの
+// 文字列がそのまま入っている古いデータが混在している。assignedFpId（UID）が
+// 現在のユーザーと一致すればそちらの表示名を優先し、一致しない場合のみ
+// assignedFpNameの値（メールアドレスの場合もある）にフォールバックする
+const usersByUid = ref(new Map<string, string>())
+onMounted(async () => {
+  const users = await fetchUsers().catch(() => [])
+  usersByUid.value = new Map(users.map(u => [u.uid, u.displayName]))
+})
+const resolvedFpName = (c: Customer): string =>
+  (c.assignedFpId && usersByUid.value.get(c.assignedFpId)) || c.assignedFpName || '担当未設定'
+
 // 分析対象は常に自分のみのため、FP選択は不要（showFpSelectorは常にfalse）
 const selectedFp = ref('')
 const fpOptions = computed(() =>
-  [...new Set(scopedAllCustomers.value.map(c => c.assignedFpName || '担当未設定'))].sort()
+  [...new Set(scopedAllCustomers.value.map(resolvedFpName))].sort()
 )
 const showFpSelector = computed(() => fpOptions.value.length > 1)
 const fpSelectOptions = computed(() => fpOptions.value.map(fp => ({ id: fp, label: fp })))
 
-const targetAllCustomers = computed<Customer[]>(() => scopedAllCustomers.value)
-const targetApoCustomers = computed<Customer[]>(() => apoCustomers.value)
+// 分析対象FPが選択されている場合のみ、その担当者の顧客に絞り込む
+// （showFpSelectorがtrue、かつ実際に選んだ場合のみ発生する）
+const targetAllCustomers = computed<Customer[]>(() =>
+  selectedFp.value ? scopedAllCustomers.value.filter(c => resolvedFpName(c) === selectedFp.value) : scopedAllCustomers.value,
+)
+const targetApoCustomers = computed<Customer[]>(() =>
+  selectedFp.value ? apoCustomers.value.filter(c => resolvedFpName(c) === selectedFp.value) : apoCustomers.value,
+)
 
 const BAR_COLORS = ['bg-primary-500', 'bg-sky-500', 'bg-amber-400', 'bg-emerald-500', 'bg-rose-400', 'bg-purple-400', 'bg-gray-400']
 
@@ -86,38 +104,7 @@ const stageStats = computed(() => {
   })
 })
 
-// ── ステータス分類 ──────────────────────────────────────────────────────────
-const classify = (c: Customer): 'future' | 'adjusting' | 'done' => {
-  if (c.status1 === 'アポ調整中') return 'adjusting'
-  const apo2 = parse(c.appointment2?.date)
-  if (apo2 && apo2 > now) return 'future'
-  const apo1 = parse(c.appointment1?.date)
-  if (apo1 && apo1 > now) return 'future'
-  return 'done'
-}
-
-// ── サマリー集計 ─────────────────────────────────────────────────────────────
-const summary = computed(() => {
-  const all = targetApoCustomers.value
-  const future    = all.filter(c => classify(c) === 'future')
-  const adjusting = all.filter(c => classify(c) === 'adjusting')
-  const done      = all.filter(c => classify(c) === 'done')
-
-  const thisWeek  = future.filter(c => {
-    const d1 = parse(c.appointment1?.date)
-    const d2 = parse(c.appointment2?.date)
-    return (d1 && d1 <= nextWeek) || (d2 && d2 <= nextWeek)
-  })
-  const laterThan = future.filter(c => {
-    const d1 = parse(c.appointment1?.date)
-    const d2 = parse(c.appointment2?.date)
-    return !((d1 && d1 <= nextWeek) || (d2 && d2 <= nextWeek))
-  })
-
-  return { total: all.length, future: future.length, adjusting: adjusting.length, done: done.length, thisWeek: thisWeek.length, laterThan: laterThan.length }
-})
-
-// ── アポ一覧（分析対象で絞り込み済み） ───────────────────────────────────────
+// ── アポ一覧（分析対象で絞り込み済み。画面には表示せず、Excel出力のみで使用） ──
 const filteredList = computed<Customer[]>(() => {
   const list = targetApoCustomers.value
 
@@ -140,19 +127,6 @@ const handleExport = async () => {
   useOperationLog().log('csv_export', `アポ確認Excel（${filteredList.value.length}件）`).catch(() => {})
 }
 
-// ── 表示ヘルパー ──────────────────────────────────────────────────────────────
-const apoDate = (c: Customer): string => {
-  const d = parse(c.appointment2?.date) ?? parse(c.appointment1?.date)
-  if (!d) return '—'
-  return d.toLocaleDateString('ja-JP', { month: 'numeric', day: 'numeric' }) +
-    ' ' + d.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })
-}
-
-const apoPlace = (c: Customer): string =>
-  c.appointment2?.place ?? c.appointment1?.place ?? '—'
-
-const apoNote = (c: Customer): string =>
-  c.appointment2?.note ?? c.appointment1?.note ?? ''
 </script>
 
 <template>
@@ -192,31 +166,6 @@ const apoNote = (c: Customer): string =>
         />
       </div>
     </div>
-
-    <!-- サマリーカード -->
-    <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
-      <div class="card p-4 text-center space-y-1">
-        <p class="text-xs text-gray-500 font-medium">アポ確定</p>
-        <p class="text-3xl font-bold text-primary-600">{{ summary.future }}</p>
-        <p class="text-xs text-gray-400">件</p>
-      </div>
-      <div class="card p-4 text-center space-y-1">
-        <p class="text-xs text-green-600 font-medium">今週の予定</p>
-        <p class="text-3xl font-bold text-green-600">{{ summary.thisWeek }}</p>
-        <p class="text-xs text-gray-400">件</p>
-      </div>
-      <div class="card p-4 text-center space-y-1">
-        <p class="text-xs text-amber-600 font-medium">調整中</p>
-        <p class="text-3xl font-bold text-amber-500">{{ summary.adjusting }}</p>
-        <p class="text-xs text-gray-400">件</p>
-      </div>
-      <div class="card p-4 text-center space-y-1">
-        <p class="text-xs text-gray-500 font-medium">実施済み</p>
-        <p class="text-3xl font-bold text-gray-400">{{ summary.done }}</p>
-        <p class="text-xs text-gray-400">件</p>
-      </div>
-    </div>
-
 
     <!-- 顧客属性分析（性別・段数） -->
     <div class="grid sm:grid-cols-2 gap-4">
@@ -264,94 +213,6 @@ const apoNote = (c: Customer): string =>
                 :style="{ width: `${s.pct}%` }"
               />
             </div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- アポ一覧 -->
-    <div class="card overflow-hidden">
-      <!-- 見出し -->
-      <div class="flex items-center gap-3 px-5 py-3 border-b border-gray-100 bg-gray-50">
-        <h2 class="font-semibold text-gray-900 text-sm flex items-center gap-1.5 shrink-0">
-          <Icon name="heroicons:calendar-days" class="h-4 w-4 text-primary-500" />
-          アポ一覧
-          <span class="text-gray-400 font-normal text-xs ml-1">{{ filteredList.length }}件</span>
-        </h2>
-      </div>
-
-      <!-- PC テーブル -->
-      <div class="hidden md:block overflow-x-auto">
-        <table class="w-full text-sm">
-          <thead>
-            <tr class="border-b border-gray-100">
-              <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500">氏名</th>
-              <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500">担当未来設計士</th>
-              <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500">日時</th>
-              <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500">場所</th>
-              <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500">状況</th>
-              <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500">メモ</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-gray-50">
-            <tr v-if="filteredList.length === 0">
-              <td colspan="6" class="text-center py-10 text-sm text-gray-400">
-                <Icon name="heroicons:calendar" class="h-10 w-10 mx-auto mb-2 text-gray-200" />
-                アポ情報がありません
-              </td>
-            </tr>
-            <tr
-              v-for="c in filteredList"
-              :key="c.id"
-              class="hover:bg-gray-50 cursor-pointer transition"
-              :class="classify(c) === 'done' ? 'opacity-60' : ''"
-              @click="navigateTo(`/customers/${c.id}`)"
-            >
-              <td class="px-4 py-3">
-                <p class="font-medium text-gray-900">{{ c.name }}</p>
-                <p class="text-xs text-gray-400">{{ c.relationship }}</p>
-              </td>
-              <td class="px-4 py-3 text-gray-600 text-xs">{{ c.assignedFpName }}</td>
-              <td class="px-4 py-3 tabular-nums text-gray-700 text-xs whitespace-nowrap">{{ apoDate(c) }}</td>
-              <td class="px-4 py-3 text-gray-600 text-xs max-w-[140px] truncate">{{ apoPlace(c) }}</td>
-              <td class="px-4 py-3 text-gray-600 text-xs">{{ c.status1 }}</td>
-              <td class="px-4 py-3 text-gray-400 text-xs max-w-[140px] truncate">{{ apoNote(c) || '—' }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <!-- SP カードリスト -->
-      <div class="md:hidden divide-y divide-gray-50">
-        <div v-if="filteredList.length === 0" class="text-center py-10 text-sm text-gray-400">
-          アポ情報がありません
-        </div>
-        <div
-          v-for="c in filteredList"
-          :key="c.id"
-          class="px-4 py-3 cursor-pointer hover:bg-gray-50 transition"
-          :class="classify(c) === 'done' ? 'opacity-60' : ''"
-          @click="navigateTo(`/customers/${c.id}`)"
-        >
-          <div class="flex items-start justify-between gap-2">
-            <div class="min-w-0">
-              <p class="font-medium text-gray-900 truncate">{{ c.name }}</p>
-              <p class="text-xs text-gray-500 mt-0.5">{{ c.assignedFpName }}</p>
-            </div>
-          </div>
-          <div class="mt-1.5 space-y-0.5">
-            <p class="text-xs text-gray-600 flex items-center gap-1.5">
-              <Icon name="heroicons:clock" class="h-3.5 w-3.5 text-gray-400 shrink-0" />
-              {{ apoDate(c) }}
-            </p>
-            <p class="text-xs text-gray-600 flex items-center gap-1.5">
-              <Icon name="heroicons:map-pin" class="h-3.5 w-3.5 text-gray-400 shrink-0" />
-              {{ apoPlace(c) }}
-            </p>
-            <p v-if="apoNote(c)" class="text-xs text-gray-400 flex items-center gap-1.5">
-              <Icon name="heroicons:chat-bubble-left" class="h-3.5 w-3.5 shrink-0" />
-              {{ apoNote(c) }}
-            </p>
           </div>
         </div>
       </div>
