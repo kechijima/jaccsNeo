@@ -74,6 +74,16 @@ export const useServices = () => {
     return snap.docs.map(d => toCase(d.id, d.data()))
   }
 
+  // ===== リマインダーが設定されている案件のみを全顧客横断で取得 =====
+  // リマインダー一覧画面向け。reminderDateが設定されている案件は全体のごく一部のため、
+  // fetchAllCases()で全件取得してからクライアント側で絞り込むより大幅に軽量になる。
+  // 文字列の範囲検索（空文字より大きい＝非空）のため、customerId等と同様に
+  // firestore.indexes.jsonのfieldOverridesでCOLLECTION_GROUPスコープを有効化する必要がある
+  const fetchCasesWithReminders = async (): Promise<ServiceCase[]> => {
+    const snap = await getDocs(query(collectionGroup($db, 'cases'), where('reminderDate', '>', '')))
+    return snap.docs.map(d => toCase(d.id, d.data()))
+  }
+
   // ===== 指定サービスタイプの案件を全顧客横断で取得 =====
   // 以前は全顧客・全サービスタイプ分（19アプリ分）を丸ごと取得してからクライアント側で
   // このserviceTypeだけに絞り込んでいたが、アプリ別の案件一覧を開くたびに他18アプリ分の
@@ -150,6 +160,45 @@ export const useServices = () => {
       }),
     )
     return Object.fromEntries(results.filter(([, count]) => count > 0))
+  }
+
+  // ===== 全顧客横断・サービスタイプごとの「今月成約」件数 =====
+  // チーム統計（サービス別ランキング）向け。以前はfetchAllCases()で全顧客・全19アプリ分の
+  // 全期間の案件を丸ごと取得してからクライアント側で絞り込んでいたが、型ごとに
+  // status・updatedAtの範囲条件を付けた件数集計に変更する（serviceType+status+updatedAtの
+  // 既存の複合インデックスをそのまま利用できるため、新規のインデックス追加は不要）
+  const fetchContractedCountsByTypeThisMonth = async (monthStart: Date): Promise<Record<string, number>> => {
+    const results = await Promise.all(
+      ALL_SERVICE_TYPES.filter(t => t !== 'lifeInsurance').map(async (type) => {
+        const snap = await getCountFromServer(query(
+          collectionGroup($db, 'cases'),
+          where('serviceType', '==', type),
+          where('status', '==', 'contracted'),
+          where('updatedAt', '>=', monthStart),
+        ))
+        return [type, snap.data().count] as const
+      }),
+    )
+    return Object.fromEntries(results)
+  }
+
+  // ===== 指定した担当者（assigneeUid）の、今月の成約件数（全サービスタイプ横断） =====
+  // 個人実績（チーム統計の「個人ダッシュボード」）向け。型ごとに問い合わせて合算する
+  // （serviceType+status+assigneeUid+updatedAtの既存の複合インデックスを利用できる）
+  const fetchContractedCountForAssigneeThisMonth = async (uid: string, monthStart: Date): Promise<number> => {
+    const counts = await Promise.all(
+      ALL_SERVICE_TYPES.filter(t => t !== 'lifeInsurance').map(async (type) => {
+        const snap = await getCountFromServer(query(
+          collectionGroup($db, 'cases'),
+          where('serviceType', '==', type),
+          where('assigneeUid', '==', uid),
+          where('status', '==', 'contracted'),
+          where('updatedAt', '>=', monthStart),
+        ))
+        return snap.data().count
+      }),
+    )
+    return counts.reduce((sum, n) => sum + n, 0)
   }
 
   // ===== 全顧客横断・サービスタイプごとの件数 =====
@@ -304,11 +353,14 @@ export const useServices = () => {
   return {
     fetchCases,
     fetchAllCases,
+    fetchCasesWithReminders,
     fetchAllCasesForType,
     fetchCasesPageForType,
     fetchCasesPageForTypeFiltered,
     fetchCaseCountsForCustomer,
     fetchCaseCountsByType,
+    fetchContractedCountsByTypeThisMonth,
+    fetchContractedCountForAssigneeThisMonth,
     fetchCaseLinksForCustomers,
     fetchAllServiceSummaries,
     fetchCase,

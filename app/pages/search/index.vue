@@ -13,7 +13,7 @@ const route = useRoute()
 const router = useRouter()
 
 const customerStore = useCustomerStore()
-const { scopedFpNames, ensureScope } = useDataScope()
+const { scopedFpNames, scopedFpUids, ensureScope } = useDataScope()
 const portalStore = usePortalStore()
 const { fetchUsers } = useUsers()
 
@@ -21,21 +21,32 @@ const query = ref((route.query.q as string) ?? '')
 const loading = ref(true)
 
 const users = ref<AppUser[]>([])
+const scopedCustomersList = ref<Customer[]>([])
 const customerScopeError = ref(false)
 const postFetchError = ref(false)
 const userFetchError = ref(false)
 
 // パーソナルデータ・組合員・掲示板の取得はそれぞれ独立させ、いずれか1つが
-// 失敗しても他の検索対象まで巻き添えで使えなくならないようにする
+// 失敗しても他の検索対象まで巻き添えで使えなくならないようにする。
+// 顧客情報は以前は全件取得してからクライアント側で閲覧範囲に絞り込んでいたが、
+// 一般・EM2以上は自分（+配下）の担当顧客だけをFirestore側で絞り込んで取得する
+// （理事会・管理者のみ、閲覧範囲に制限が無いため全件取得が必要）
 onMounted(async () => {
   loading.value = true
   try {
     await Promise.all([
       ensureScope().catch((e) => { console.error('パーソナルデータの閲覧範囲の取得に失敗しました', e); customerScopeError.value = true }),
-      customerStore.ensureLoaded().catch((e) => { console.error('パーソナルデータの取得に失敗しました', e); customerScopeError.value = true }),
       portalStore.fetchAllPosts().catch((e) => { console.error('掲示板の投稿取得に失敗しました', e); postFetchError.value = true }),
       fetchUsers().then((u) => { users.value = u }).catch((e) => { console.error('組合員一覧の取得に失敗しました', e); userFetchError.value = true }),
     ])
+    try {
+      scopedCustomersList.value = scopedFpNames.value === null
+        ? await customerStore.ensureLoaded().then(() => customerStore.customers.value)
+        : await customerStore.fetchScopedCustomers([...(scopedFpUids.value ?? [])], [...scopedFpNames.value])
+    } catch (e) {
+      console.error('パーソナルデータの取得に失敗しました', e)
+      customerScopeError.value = true
+    }
   } finally {
     loading.value = false
   }
@@ -51,15 +62,9 @@ const q = computed(() => query.value.trim().toLowerCase())
 const includesQuery = (...values: Array<string | undefined | null>) =>
   values.some(v => v?.toLowerCase().includes(q.value))
 
-// 自分が閲覧できる担当FP範囲に絞り込んだうえで検索する（パーソナルデータの既存の権限ロジックと同じ）
-const scopedCustomers = computed(() => {
-  if (scopedFpNames.value === null) return customerStore.customers.value
-  return customerStore.customers.value.filter(c => scopedFpNames.value!.has(c.assignedFpName ?? ''))
-})
-
 const customerResults = computed<Customer[]>(() => {
   if (!q.value) return []
-  return scopedCustomers.value.filter(c => includesQuery(
+  return scopedCustomersList.value.filter(c => includesQuery(
     c.name, c.nameKana, c.tel, c.email, c.address, c.companyName, c.companyNameKana,
     c.employer, c.assignedFpName, c.hometown,
     // 相談内容・進捗メモなど自由記述の項目も検索対象に含める

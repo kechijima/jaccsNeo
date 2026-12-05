@@ -1,7 +1,7 @@
 import { useUsers } from '~/composables/useUsers'
 import { useCustomerStore } from '~/composables/useCustomerStore'
 import { usePortalStore } from '~/composables/usePortalStore'
-import { useAppServices } from '~/composables/useAppServices'
+import { useServices } from '~/composables/useServices'
 import { useLifeInsuranceCases } from '~/composables/useLifeInsuranceCases'
 import { useReferrals } from '~/composables/useReferrals'
 import { useGroups } from '~/composables/useGroups'
@@ -9,6 +9,7 @@ import { useGroupLabels } from '~/composables/useGroupLabels'
 import { useAuthStore } from '~/stores/auth'
 import { SERVICE_LABELS } from '~/types/service'
 import type { AppUser, GroupId } from '~/types/user'
+import type { Customer } from '~/types/customer'
 
 const toDate = (val: any): Date | null => {
   if (!val) return null
@@ -68,9 +69,9 @@ export interface MyStats {
 
 export const useTeamStats = () => {
   const { fetchUsers } = useUsers()
-  const { customers, ensureLoaded: ensureCustomersLoaded } = useCustomerStore()
+  const { fetchCustomersCreatedSince } = useCustomerStore()
   const portalStore = usePortalStore()
-  const { getCasesForType, countForType, allCases, ensureLoaded: ensureAppServicesLoaded } = useAppServices()
+  const { fetchCaseCountsByType, fetchContractedCountsByTypeThisMonth, fetchContractedCountForAssigneeThisMonth } = useServices()
   const { cases: liCases, fetchAll: fetchLiCases } = useLifeInsuranceCases()
   const { fetchReferralsByUser } = useReferrals()
   const { fetchGroups } = useGroups()
@@ -88,11 +89,31 @@ export const useTeamStats = () => {
   const fpRanking       = useState<FpRankingRow[]>('teamStats:fpRanking', () => [])
   const monthlyTrend    = useState<MonthlyTrendPoint[]>('teamStats:monthlyTrend', () => [])
 
+  // 新規顧客獲得数（グループ別・直近6ヶ月推移）の集計対象期間。以前は全顧客を取得して
+  // いたが、ここで使う指標はどちらも直近6ヶ月分のcreatedAtしか見ないため、
+  // Firestore側で6ヶ月前以降の顧客だけに絞り込んで取得する
+  const sixMonthsAgoStart = () => {
+    const now = new Date()
+    return new Date(now.getFullYear(), now.getMonth() - 5, 1)
+  }
+  const monthStart = () => {
+    const now = new Date()
+    return new Date(now.getFullYear(), now.getMonth(), 1)
+  }
+
   const load = async (force = false) => {
     if (loaded.value && !force) return
     loading.value = true
     try {
-      const [allGroups] = await Promise.all([fetchGroups(), fetchLiCases(), portalStore.fetchAllPosts(), ensureGroupLabelsLoaded(), ensureCustomersLoaded(), ensureAppServicesLoaded()])
+      const [allGroups, , , , customers, caseCounts, contractedCounts] = await Promise.all([
+        fetchGroups(),
+        fetchLiCases(),
+        portalStore.fetchAllPosts(),
+        ensureGroupLabelsLoaded(),
+        fetchCustomersCreatedSince(sixMonthsAgoStart()),
+        fetchCaseCountsByType(),
+        fetchContractedCountsByTypeThisMonth(monthStart()),
+      ])
       users.value = await fetchUsers()
 
       const byName = new Map(users.value.map(u => [u.displayName, u]))
@@ -109,7 +130,7 @@ export const useTeamStats = () => {
       const groupMemberNames = new Map<GroupId, Set<string>>(
         groupIds.map(gid => [gid, new Set(users.value.filter(u => u.groupId === gid && !u.isWithdrawn).map(u => u.displayName))]),
       )
-      const customerBelongsToGroup = (c: typeof customers.value[number], gid: GroupId): boolean => {
+      const customerBelongsToGroup = (c: Customer, gid: GroupId): boolean => {
         if (c.assignedFpId) return groupMemberUids.get(gid)!.has(c.assignedFpId)
         return !!c.assignedFpName && groupMemberNames.get(gid)!.has(c.assignedFpName)
       }
@@ -117,7 +138,7 @@ export const useTeamStats = () => {
         const members = users.value.filter(u => u.groupId === gid && !u.isWithdrawn)
         const memberUids  = new Set(members.map(u => u.uid))
 
-        const newPersonalData = customers.value.filter(c =>
+        const newPersonalData = customers.filter(c =>
           isThisMonth(c.createdAt) && customerBelongsToGroup(c, gid),
         ).length
 
@@ -145,7 +166,7 @@ export const useTeamStats = () => {
         const byGroup: Record<string, number> = {}
         let total = 0
         for (const gid of groupIds) {
-          const count = customers.value.filter((c) => {
+          const count = customers.filter((c) => {
             const date = toDate(c.createdAt)
             return !!date && date.getFullYear() === year && date.getMonth() === month
               && customerBelongsToGroup(c, gid)
@@ -162,9 +183,12 @@ export const useTeamStats = () => {
           const contractCount = liCases.value.filter(c => isContracted(c.progressStatus ?? '') && isThisMonth(c.updatedAt)).length
           return { type, label: SERVICE_LABELS[type], postCount: liCases.value.length, contractCount }
         }
-        const cases = getCasesForType(type)
-        const contractCount = cases.filter(c => c.status === 'contracted' && isThisMonth(c.updatedAt)).length
-        return { type, label: SERVICE_LABELS[type] ?? type, postCount: countForType(type), contractCount }
+        return {
+          type,
+          label: SERVICE_LABELS[type] ?? type,
+          postCount: caseCounts[type] ?? 0,
+          contractCount: contractedCounts[type] ?? 0,
+        }
       })
       serviceRanking.value = rows
         .filter(r => r.postCount > 0)
@@ -215,11 +239,11 @@ export const useTeamStats = () => {
     if (!uid) return
     myStatsLoading.value = true
     try {
-      const [, , referrals] = await Promise.all([
+      const [, , referrals, otherContractCount] = await Promise.all([
         fetchLiCases(),
-        ensureAppServicesLoaded(),
-        fetchReferralsByUser(uid),
         portalStore.fetchAllPosts(),
+        fetchReferralsByUser(uid),
+        fetchContractedCountForAssigneeThisMonth(uid, monthStart()),
       ])
 
       const activityCount = portalStore.posts.value.filter(p =>
@@ -232,9 +256,6 @@ export const useTeamStats = () => {
       const liContractCount = liCases.value.filter(c =>
         (c.assignedFpUid ? c.assignedFpUid === uid : c.assignedFpName === displayName)
         && isContracted(c.progressStatus ?? '') && isThisMonth(c.updatedAt),
-      ).length
-      const otherContractCount = allCases.value.filter(c =>
-        c.assigneeUid === uid && c.status === 'contracted' && isThisMonth(c.updatedAt),
       ).length
 
       const referralCount = referrals.filter(r => isThisMonth(r.createdAt)).length

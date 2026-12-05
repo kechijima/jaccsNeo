@@ -4,6 +4,8 @@ import { useCustomerStore } from '~/composables/useCustomerStore'
 import { useLifeInsuranceCases } from '~/composables/useLifeInsuranceCases'
 import { useServices } from '~/composables/useServices'
 import type { ServiceCase } from '~/types/service'
+import type { Customer } from '~/types/customer'
+import type { LifeInsuranceCase } from '~/types/lifeInsurance'
 
 definePageMeta({ middleware: ['auth'] })
 
@@ -18,31 +20,46 @@ interface ReminderItem {
   link: string
 }
 
-const { customers, ensureLoaded: ensureCustomersLoaded } = useCustomerStore()
-const { cases: liCases, fetchAll: fetchLiCases } = useLifeInsuranceCases()
-const { fetchAllCases } = useServices()
+const { fetchMyCustomers, fetchCustomersByIds } = useCustomerStore()
+const { fetchCasesWithReminders: fetchLiCasesWithReminders } = useLifeInsuranceCases()
+const { fetchCasesWithReminders: fetchGenericCasesWithReminders } = useServices()
 const { user } = useCurrentUser()
 
 const loading = ref(true)
+const myCustomers = ref<Customer[]>([])
+const liCases = ref<LifeInsuranceCase[]>([])
 const genericCases = ref<ServiceCase[]>([])
+// 自分の担当以外の顧客（案件の担当者・担当未来設計士・通知対象者として自分が
+// 指定されている場合）の名前解決用。全顧客を取得せず、不足分だけをまとめて取得する
+const extraCustomerNames = ref(new Map<string, string>())
 
+// パーソナルデータのリマインダーは、自分が担当（assignedFpId・assignedFpName）の
+// 顧客のみに絞り込む。以前は全顧客・全案件を取得してからクライアント側で絞り込んで
+// いたが、Firestore側で自分の担当顧客だけ・リマインダーが設定された案件だけに
+// 絞り込んで取得することで、読み込みを大幅に軽量化する
 onMounted(async () => {
   loading.value = true
   try {
-    await Promise.all([
-      ensureCustomersLoaded(),
-      fetchLiCases(),
-      fetchAllCases().then((c) => { genericCases.value = c }),
+    const [myC, li, generic] = await Promise.all([
+      fetchMyCustomers(user.value?.uid ?? '', user.value?.displayName),
+      fetchLiCasesWithReminders(),
+      fetchGenericCasesWithReminders(),
     ])
+    myCustomers.value = myC
+    liCases.value = li
+    genericCases.value = generic
+
+    const myIds = new Set(myC.map(c => c.id))
+    const missingIds = [...new Set(generic.map(c => c.customerId).filter(id => !myIds.has(id)))]
+    if (missingIds.length > 0) {
+      const fetched = await fetchCustomersByIds(missingIds)
+      extraCustomerNames.value = new Map(fetched.map(c => [c.id, c.name]))
+    }
   } finally {
     loading.value = false
   }
 })
 
-// パーソナルデータのリマインダーは、自分が担当（assignedFpName）の顧客のみに絞り込む
-const myCustomers = computed(() =>
-  customers.value.filter(c => c.assignedFpName === user.value?.displayName),
-)
 const myCustomerIds = computed(() => new Set(myCustomers.value.map(c => c.id)))
 
 // 各アプリ案件のリマインダーは、(1)担当者・担当未来設計士・リマインド対象者に
@@ -102,7 +119,8 @@ const reminderItems = computed<ReminderItem[]>(() => {
     })
   }
 
-  const customerNameById = new Map(customers.value.map(c => [c.id, c.name]))
+  const customerNameById = new Map(myCustomers.value.map(c => [c.id, c.name]))
+  for (const [id, name] of extraCustomerNames.value) customerNameById.set(id, name)
   for (const c of genericCases.value) {
     if (!isMyGenericCase(c)) continue
     const date = parseFlexibleDate(c.reminderDate)

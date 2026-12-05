@@ -103,6 +103,14 @@ export const useLifeInsuranceCases = () => {
     return result
   }
 
+  // リマインダーが設定されている案件のみを取得する（リマインダー一覧画面向け。
+  // 単一フィールドの範囲検索（空文字より大きい＝非空）のみのため、通常のコレクション
+  // クエリとして追加のインデックス設定なしで利用できる）
+  const fetchCasesWithReminders = async (): Promise<LifeInsuranceCase[]> => {
+    const snap = await getDocs(query(collection($db, COLLECTION), where('reminderDate', '>', '')))
+    return snap.docs.map(d => toCase(d.id, d.data()))
+  }
+
   const getById = (id: Ref<string> | string) =>
     computed(() => cases.value.find(c => c.id === unref(id)) ?? null)
 
@@ -152,6 +160,6 @@ export const useLifeInsuranceCases = () => {
 
   return {
     cases, loading, loaded, fetchAll, getByCustomerId, getById, create, update, remove, seedFromStatic,
-    fetchCountForCustomer, fetchCustomerIdsWithCases,
+    fetchCountForCustomer, fetchCustomerIdsWithCases, fetchCasesWithReminders,
   }
 }

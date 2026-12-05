@@ -50,6 +50,13 @@ export const useCustomerStore = () => {
     }
   }
 
+  // 指定日時以降に登録された顧客のみを取得する（チーム統計の新規獲得数・推移グラフ向け。
+  // 単一フィールドの範囲検索のみのため追加のインデックス設定は不要）
+  const fetchCustomersCreatedSince = async (since: Date): Promise<Customer[]> => {
+    const snap = await getDocs(query(customersCol(), where('createdAt', '>=', since)))
+    return snap.docs.map(d => toCustomer(d.id, d.data()))
+  }
+
   // ===== ページ単位での取得（全件取得を避け、まず上位N件だけ表示したい場面向け） =====
   const CUSTOMERS_PAGE_SIZE = 25
   const fetchCustomersPage = async (
@@ -142,6 +149,6 @@ export const useCustomerStore = () => {
 
   return {
     customers, loading, loaded, ensureLoaded, fetchMyCustomers, fetchScopedCustomers,
-    fetchCustomersPage, fetchCustomersByIds, getById, create, update, remove,
+    fetchCustomersPage, fetchCustomersByIds, fetchCustomersCreatedSince, getById, create, update, remove,
   }
 }
