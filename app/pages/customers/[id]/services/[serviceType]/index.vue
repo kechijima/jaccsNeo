@@ -6,6 +6,7 @@ import { useCustomerStore } from '~/composables/useCustomerStore'
 import { useServices } from '~/composables/useServices'
 import { useLifeInsuranceCases } from '~/composables/useLifeInsuranceCases'
 import { useAppDefs } from '~/composables/useAppDefs'
+import { useUsers } from '~/composables/useUsers'
 
 definePageMeta({ middleware: ['auth'] })
 
@@ -50,7 +51,13 @@ const { getById, ensureLoaded } = useCustomerStore()
 await ensureLoaded()
 const customer = getById(customerId)
 const customerName = computed(() => customer.value?.name ?? '')
-const canEdit = computed(() => customer.value ? canEditCustomer(customer.value.assignedFpId ?? '') : false)
+// EM2以上が「自分の配下グループの顧客」を編集できる判定に、担当FPの所属グループが
+// 必要なため、担当FP（assignedFpId）のユーザー情報からgroupIdを解決する
+const { fetchUser } = useUsers()
+const assignedFp = customer.value?.assignedFpId ? await fetchUser(customer.value.assignedFpId) : null
+const canEdit = computed(() =>
+  customer.value ? canEditCustomer(customer.value.assignedFpId ?? '', assignedFp?.groupId) : false,
+)
 
 // ── 生命保険：Firestore連動の専用案件データ ──────────────────────────
 const { getByCustomerId, fetchAll: fetchLiCases, loading: liLoading } = useLifeInsuranceCases()

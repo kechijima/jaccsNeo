@@ -4,6 +4,7 @@ import { useCustomerStore } from '~/composables/useCustomerStore'
 import { useAppCatalog } from '~/composables/useAppCatalog'
 import { useServices } from '~/composables/useServices'
 import { useLifeInsuranceCases } from '~/composables/useLifeInsuranceCases'
+import { useUsers } from '~/composables/useUsers'
 
 definePageMeta({ middleware: ['auth'] })
 
@@ -13,10 +14,18 @@ const { canEditCustomer } = usePermission()
 
 const { getById, ensureLoaded } = useCustomerStore()
 const { catalog, ensureLoaded: ensureCatalogLoaded } = useAppCatalog()
+const { fetchUser } = useUsers()
 await Promise.all([ensureLoaded(), ensureCatalogLoaded()])
 const customer = getById(customerId)
 const customerName = computed(() => customer.value?.name ?? '')
-const canEdit = computed(() => customer.value ? canEditCustomer(customer.value.assignedFpId ?? '') : false)
+// EM2以上が「自分の配下グループの顧客」を編集できる判定に、担当FPの所属グループが
+// 必要なため、担当FP（assignedFpId）のユーザー情報からgroupIdを解決する
+// （以前はこの引数を渡していなかったため、EM2以上でも自分が直接の担当FPでない
+// 限り、配下メンバー担当分の顧客でアプリ連携の「追加」ボタンが出ない不具合があった）
+const assignedFp = customer.value?.assignedFpId ? await fetchUser(customer.value.assignedFpId) : null
+const canEdit = computed(() =>
+  customer.value ? canEditCustomer(customer.value.assignedFpId ?? '', assignedFp?.groupId) : false,
+)
 
 // 各アプリの「対応あり」件数は、この顧客の実際の案件レコード数（cases サブコレクション）
 // から判定する（固定アプリ・新規作成アプリとも同じ基準に統一）。以前は全顧客・全アプリ横断の

@@ -21,7 +21,12 @@ onMounted(async () => {
       error.value = '顧客が見つかりません'
       return
     }
-    if (!canEditCustomer(customer.value.assignedFpId ?? '')) {
+    // EM2以上が「自分の配下グループの顧客」を編集できる判定に、担当FPの所属グループが
+    // 必要なため、担当FP（assignedFpId）のユーザー情報からgroupIdを解決する
+    // （以前はこの引数を渡していなかったため、EM2以上でも自分が直接の担当FPでない
+    // 限り、配下メンバー担当分の顧客を編集しようとすると弾かれてしまっていた）
+    const assignedFp = customer.value.assignedFpId ? await useUsers().fetchUser(customer.value.assignedFpId) : null
+    if (!canEditCustomer(customer.value.assignedFpId ?? '', assignedFp?.groupId)) {
       await navigateTo(`/customers/${id.value}`)
       return
     }
