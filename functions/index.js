@@ -144,6 +144,43 @@ exports.deleteAuthUser = onCall({ cors: true }, async (request) => {
   return { success: true }
 })
 
+// 管理者が既存ユーザーのログインメールアドレスを変更する。クライアントSDKの
+// updateEmail()は「ログイン中の本人自身」しか変更できず、管理者が他人のアカウントの
+// メールアドレスを変更することはできないため、Admin SDKを使えるCloud Functions側で行う。
+// Auth側の変更を先に行い、成功した場合のみFirestore側のemailフィールド（ログイン用
+// メールアドレスとは別に画面表示用に保持している複製）も更新する。この順序にしないと、
+// Auth側の変更が失敗した際にFirestore側だけ新しいメールアドレスになってしまい、
+// 実際のログインメールアドレスとアプリ内の表示がズレてしまう
+exports.updateAuthUserEmail = onCall({ cors: true }, async (request) => {
+  if (!request.auth) {
+    throw new HttpsError('unauthenticated', 'ログインが必要です')
+  }
+  const callerSnap = await db.doc(`users/${request.auth.uid}`).get()
+  if (callerSnap.data()?.role !== 'system_admin') {
+    throw new HttpsError('permission-denied', 'システム管理者のみ実行できます')
+  }
+
+  const { uid, newEmail } = request.data ?? {}
+  if (!uid || !newEmail) {
+    throw new HttpsError('invalid-argument', '対象ユーザー・新しいメールアドレスを指定してください')
+  }
+
+  try {
+    await auth.updateUser(uid, { email: newEmail })
+  } catch (err) {
+    const message = AUTH_ERROR_MESSAGES[err.code] ?? err.message ?? 'メールアドレスの変更に失敗しました'
+    throw new HttpsError('invalid-argument', message)
+  }
+
+  try {
+    await db.doc(`users/${uid}`).update({ email: newEmail })
+  } catch (err) {
+    throw new HttpsError('internal', 'ログイン用メールアドレスは変更されましたが、ユーザー情報の更新に失敗しました（再度実行してください）')
+  }
+
+  return { success: true }
+})
+
 // パスワードリセットメールが迷惑メールフォルダ等に振り分けられて届かず、
 // ログインできなくなるケースへの対応。メールアドレスと生年月日（users/{uid}.birthday、
 // 本人がマイページ等で登録した値）が一致した場合に限り、リセットメールを使わず

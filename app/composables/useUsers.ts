@@ -198,6 +198,18 @@ export const useUsers = () => {
     invalidateUsersCache()
   }
 
+  // ===== ログイン用メールアドレスの変更（システム管理者のみ） =====
+  // クライアントSDKのupdateEmail()は「ログイン中の本人自身」しか変更できないため、
+  // Admin SDKを使えるCloud Functions（functions/index.js の updateAuthUserEmail）
+  // 経由で行う（Firebase Auth側・Firestoreのusers/{uid}.email側を両方更新する）
+  const updateAuthUserEmail = async (uid: string, newEmail: string): Promise<void> => {
+    const { getFunctions, httpsCallable } = await loadFunctions()
+    const functions = getFunctions($firebase, 'asia-northeast1')
+    const fn = httpsCallable<{ uid: string; newEmail: string }, { success: boolean }>(functions, 'updateAuthUserEmail')
+    await fn({ uid, newEmail })
+    invalidateUsersCache()
+  }
+
   return {
     fetchUsers,
     fetchUsersByGroup,
@@ -208,5 +220,6 @@ export const useUsers = () => {
     updateUserProfile,
     createAuthUser,
     deleteAuthUser,
+    updateAuthUserEmail,
   }
 }

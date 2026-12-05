@@ -15,7 +15,7 @@ definePageMeta({ middleware: ['auth', 'admin'] })
 const route = useRoute()
 const uid = computed(() => route.params.uid as string)
 
-const { fetchUser, updateUser, updateUserProfile, fetchUsers, deleteAuthUser } = useUsers()
+const { fetchUser, updateUser, updateUserProfile, fetchUsers, deleteAuthUser, updateAuthUserEmail } = useUsers()
 const { fetchGroups } = useGroups()
 const { fetchAll: fetchSpecialTeams } = useSpecialTeams()
 const { sendPasswordReset } = useAuth()
@@ -250,6 +250,26 @@ const handleDeleteUser = async () => {
   }
 }
 
+const changingEmail = ref(false)
+const handleChangeEmail = async () => {
+  const input = prompt('新しいログイン用メールアドレスを入力してください', form.value.email)
+  if (!input) return
+  const newEmail = input.trim()
+  if (!newEmail || newEmail === form.value.email) return
+  if (!confirm(`ログイン用メールアドレスを「${newEmail}」に変更します。よろしいですか？\n（本人が次回ログインする際は、新しいメールアドレスを使う必要があります）`)) return
+  changingEmail.value = true
+  error.value = ''
+  try {
+    await updateAuthUserEmail(uid.value, newEmail)
+    form.value.email = newEmail
+    alert('ログイン用メールアドレスを変更しました')
+  } catch (e: any) {
+    error.value = e.message ?? 'メールアドレスの変更に失敗しました'
+  } finally {
+    changingEmail.value = false
+  }
+}
+
 const handlePasswordReset = async () => {
   try {
     await sendPasswordReset(form.value.email)
@@ -344,9 +364,20 @@ const toggleSpecialTeam = (team: string) => {
       </div>
 
       <div>
-        <label class="block text-sm font-medium text-gray-700 mb-1.5">メールアドレス</label>
-        <input v-model="form.email" type="email" class="input-field bg-gray-50" readonly />
-        <p class="mt-1 text-xs text-gray-400">メールアドレスはFirebase Authから変更してください</p>
+        <label class="block text-sm font-medium text-gray-700 mb-1.5">メールアドレス（ログイン用）</label>
+        <div class="flex items-center gap-2">
+          <input v-model="form.email" type="email" class="input-field bg-gray-50" readonly />
+          <button
+            type="button"
+            class="btn-secondary text-sm shrink-0 whitespace-nowrap"
+            :disabled="changingEmail"
+            @click="handleChangeEmail"
+          >
+            <Icon v-if="changingEmail" name="heroicons:arrow-path" class="h-3.5 w-3.5 animate-spin mr-1" />
+            変更する
+          </button>
+        </div>
+        <p class="mt-1 text-xs text-gray-400">変更すると、本人は次回ログイン時から新しいメールアドレスを使う必要があります</p>
       </div>
 
       <div>
