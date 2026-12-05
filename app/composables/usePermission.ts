@@ -40,9 +40,8 @@ export const usePermission = () => {
   const canEditCustomer = (customerAssignedFpId: string, customerGroupId?: GroupId) => {
     const user = authStore.user
     if (!user) return false
-    if (authStore.isSystemAdmin) return true
-    // board は閲覧のみ・編集不可
-    if (user.role === 'board') return false
+    // システム管理者・理事会は組織全体を編集可能（isBoardはsystem_adminも含む）
+    if (authStore.isBoard) return true
     if (authStore.isEm2Above && customerGroupId === user.groupId) return true
     return customerAssignedFpId === user.uid
   }
