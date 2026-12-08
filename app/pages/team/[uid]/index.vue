@@ -4,6 +4,7 @@ import type { AppUser } from '~/types/user'
 import { useGroupLabels } from '~/composables/useGroupLabels'
 import { useDisplayName } from '~/composables/useDisplayName'
 import { useAuthStore } from '~/stores/auth'
+import { getAnimalFortune } from '~/utils/animalFortune'
 
 definePageMeta({ middleware: ['auth'] })
 
@@ -55,6 +56,9 @@ const roleLabels: Record<string, string> = {
 
 // 未入力の項目は「なし」と明示的に表示する
 const v = (val?: string | null) => (val && val.trim() ? val : 'なし')
+
+// 動物占い（マイページと同じロジックを共用し、誕生日から算出する）
+const animalFortune = computed(() => getAnimalFortune(profile.value?.birthday))
 
 const tabs = [
   { key: 'basic',     label: '基本情報',   icon: 'heroicons:user' },
@@ -152,7 +156,14 @@ const activeTab = ref<typeof tabs[number]['key']>('basic')
             <div><dt class="text-gray-500 text-xs">携帯電話</dt><dd class="font-medium text-gray-900 mt-0.5">{{ v(profile.mobile) }}</dd></div>
             <div><dt class="text-gray-500 text-xs">連絡用メールアドレス</dt><dd class="font-medium text-gray-900 mt-0.5 break-all">{{ v(profile.contactEmail) }}</dd></div>
             <div><dt class="text-gray-500 text-xs">未来設計ID</dt><dd class="font-medium text-gray-900 mt-0.5">{{ v(profile.employeeId) }}</dd></div>
-            <div><dt class="text-gray-500 text-xs">誕生日</dt><dd class="font-medium text-gray-900 mt-0.5">{{ v(profile.birthday) }}</dd></div>
+            <div>
+              <dt class="text-gray-500 text-xs">誕生日</dt>
+              <dd class="font-medium text-gray-900 mt-0.5">{{ v(profile.birthday) }}</dd>
+              <p v-if="animalFortune" class="mt-1 text-xs text-gray-500 flex items-center gap-1">
+                <span>{{ animalFortune.emoji }}</span>
+                <span>動物占い: <span class="font-medium text-gray-700">{{ animalFortune.animal }}</span>（{{ animalFortune.trait }}）</span>
+              </p>
+            </div>
             <div><dt class="text-gray-500 text-xs">組合加入年月</dt><dd class="font-medium text-gray-900 mt-0.5">{{ v(profile.kumiaiJoinDate) }}</dd></div>
             <div><dt class="text-gray-500 text-xs">地元エリア</dt><dd class="font-medium text-gray-900 mt-0.5">{{ v(profile.localArea) }}</dd></div>
             <div class="sm:col-span-2"><dt class="text-gray-500 text-xs">SNS / HP URL</dt><dd class="font-medium text-gray-900 mt-0.5 break-all">{{ v(profile.snsUrl) }}</dd></div>
