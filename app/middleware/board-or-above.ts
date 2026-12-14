@@ -7,8 +7,10 @@ export default defineNuxtRouteMiddleware(async () => {
 
   const authStore = useAuthStore()
 
+  // waitForAuthInitはconfirmedが確実にtrueになるまで待つため、以降は
+  // isLoggedInの判定結果をそのまま信頼してよい（未確認のまま素通りさせる
+  // フェイルオープンを避けるため）
   await waitForAuthInit(authStore)
-  if (!authStore.confirmed) return
 
   if (!authStore.isLoggedIn) {
     return navigateTo('/login')
