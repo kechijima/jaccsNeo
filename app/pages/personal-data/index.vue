@@ -606,7 +606,7 @@ const statusColor = (s: string) => {
               <td class="px-4 py-3 text-gray-600 text-xs whitespace-nowrap">
                 <span v-if="getAnimalFortune(c.dob)" class="inline-flex items-center gap-1">
                   <span>{{ getAnimalFortune(c.dob)!.emoji }}</span>
-                  <span>{{ getAnimalFortune(c.dob)!.animal }}</span>
+                  <span>{{ getAnimalFortune(c.dob)!.color }}の{{ getAnimalFortune(c.dob)!.animal }}</span>
                 </span>
                 <span v-else class="text-gray-300">—</span>
               </td>
@@ -678,7 +678,7 @@ const statusColor = (s: string) => {
         <div class="grid grid-cols-2 gap-1 text-xs text-gray-500 mb-3">
           <div v-if="c.tel"><Icon name="heroicons:phone" class="h-3 w-3 inline mr-1" />{{ c.tel }}</div>
           <div v-if="c.dob"><Icon name="heroicons:calendar" class="h-3 w-3 inline mr-1" />{{ c.dob?.replace(/-/g, '/') }}</div>
-          <div v-if="getAnimalFortune(c.dob)">{{ getAnimalFortune(c.dob)!.emoji }} {{ getAnimalFortune(c.dob)!.animal }}</div>
+          <div v-if="getAnimalFortune(c.dob)">{{ getAnimalFortune(c.dob)!.emoji }} {{ getAnimalFortune(c.dob)!.color }}の{{ getAnimalFortune(c.dob)!.animal }}</div>
           <div v-if="c.address" class="col-span-2 truncate"><Icon name="heroicons:map-pin" class="h-3 w-3 inline mr-1" />{{ c.address }}</div>
           <div v-if="nextReminder(c)" class="col-span-2 text-rose-600">
             <Icon name="heroicons:bell-alert" class="h-3 w-3 inline mr-1" />

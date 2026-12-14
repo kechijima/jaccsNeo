@@ -144,7 +144,7 @@ const activeServices = computed(() => {
             <dd class="font-medium text-gray-900">
               {{ formatDate(customer.dob) }}
               <span v-if="animalFortune" class="ml-1 text-xs text-gray-500">
-                {{ animalFortune.emoji }} 動物占い: {{ animalFortune.animal }}
+                {{ animalFortune.emoji }} 動物占い: {{ animalFortune.color }}の{{ animalFortune.animal }}
               </span>
             </dd>
           </div>

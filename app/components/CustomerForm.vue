@@ -176,7 +176,7 @@ const updateReminder = (idx: number, key: keyof Reminder, value: string) => {
           />
           <p v-if="animalFortune" class="mt-1.5 text-xs text-gray-500 flex items-center gap-1">
             <span>{{ animalFortune.emoji }}</span>
-            <span>動物占い: <span class="font-medium text-gray-700">{{ animalFortune.animal }}</span>（{{ animalFortune.trait }}）</span>
+            <span>動物占い: <span class="font-medium text-gray-700">{{ animalFortune.color }}の{{ animalFortune.animal }}</span>（{{ animalFortune.trait }}）</span>
           </p>
         </div>
         <div>
