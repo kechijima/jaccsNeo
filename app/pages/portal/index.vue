@@ -8,17 +8,20 @@ import { useEventScope } from '~/composables/useEventScope'
 import { useFavorites } from '~/composables/useFavorites'
 import { useSpaces } from '~/composables/useSpaces'
 import { useUsers } from '~/composables/useUsers'
+import { useNotifications } from '~/composables/useNotifications'
 import type { EventSummary } from '~/types/event'
 import type { AppUser } from '~/types/user'
 
 definePageMeta({ middleware: ['auth'] })
 
 const store = usePortalStore()
+const { user } = useCurrentUser()
 const { openAuthorProfile } = useAuthorProfileModal()
 const { handleMentionClick } = useMentionClick()
 const { isFavoriteSpace, toggleFavoriteSpace, ensureLoaded: ensureFavoritesLoaded } = useFavorites()
 const { fetchReactorUids } = useSpaces()
 const { fetchUsers } = useUsers()
+const { sendMentionNotifications } = useNotifications()
 ensureFavoritesLoaded()
 
 await store.fetchAllPosts()
@@ -156,14 +159,27 @@ const commentInputs = ref<Record<string, string>>({})
 // コメントは展開した投稿だけ、その場で遅延取得する（全投稿分を事前取得すると重いため）
 const toggleComments = async (post: { id: string; showComments: boolean }) => {
   post.showComments = !post.showComments
-  if (post.showComments) await store.ensureCommentsLoaded(post.id)
+  if (post.showComments) {
+    if (commentInputs.value[post.id] === undefined) commentInputs.value[post.id] = ''
+    await store.ensureCommentsLoaded(post.id)
+  }
 }
 
 const submitComment = async (postId: string) => {
-  const content = commentInputs.value[postId]?.trim()
-  if (!content) return
+  const content = commentInputs.value[postId]
+  if (!content?.trim()) return
+  const post = store.posts.value.find(p => p.id === postId)
   commentInputs.value[postId] = ''
   await store.addComment(postId, content)
+  if (post) {
+    await sendMentionNotifications(
+      content,
+      user.value?.displayName ?? 'テストユーザー',
+      post.spaceId,
+      postId,
+      'comment',
+    )
+  }
 }
 
 // ── スペース / イベント ───────────────────────────────────────────────
@@ -487,17 +503,21 @@ const upcomingEvents = computed(() =>
                   </div>
                   <div>
                     <p class="text-xs font-semibold text-gray-700">{{ comment.authorName }} <span class="font-normal text-gray-400">{{ comment.postedAt }}</span></p>
-                    <p class="text-xs text-gray-600 mt-0.5">{{ comment.content }}</p>
+                    <div
+                      class="text-xs text-gray-600 mt-0.5 prose prose-sm max-w-none"
+                      v-html="comment.content"
+                      @click="handleMentionClick"
+                    />
                   </div>
                 </div>
-                <div class="flex items-center gap-2 pt-1">
-                  <input
+                <div class="flex items-start gap-2 pt-1">
+                  <RichTextEditor
                     v-model="commentInputs[post.id]"
-                    placeholder="コメントを入力..."
-                    class="flex-1 rounded-full bg-gray-100 px-3 py-1.5 text-xs outline-none focus:ring-2 focus:ring-primary-300"
-                    @keydown.enter.prevent="submitComment(post.id)"
+                    placeholder="@名前でメンション、コメントを入力..."
+                    class="flex-1 min-h-[60px] text-xs"
+                    upload-path-prefix="richtext/posts"
                   />
-                  <button class="text-xs text-primary-600 font-medium hover:underline" @click="submitComment(post.id)">送信</button>
+                  <button class="text-xs text-primary-600 font-medium hover:underline shrink-0 mt-1.5" @click="submitComment(post.id)">送信</button>
                 </div>
               </div>
             </div>

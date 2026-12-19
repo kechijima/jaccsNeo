@@ -8,6 +8,10 @@ const { pageKey, isRefreshing } = useSoftRefresh()
 const route = useRoute()
 const authStore = useAuthStore()
 
+// iOSのPWA（スタンドアロン表示）でキーボード表示時に画面が一瞬真っ黒になる
+// 既知のWebKit不具合の緩和策（詳細はcomposable内のコメント参照）
+onMounted(() => { useIosStandaloneKeyboardFix() })
+
 // SPA mode: Firebase plugin is always available on client
 // ここでawaitすると解決するまでスプラッシュ含め何も描画されなくなり、初回表示が
 // 実際より重く感じられるため、あえて待たずに呼び出す（完了はinitializedの変化で検知する）
