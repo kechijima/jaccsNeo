@@ -4,6 +4,7 @@ import { useAuthorProfileModal } from '~/composables/useAuthorProfileModal'
 import { useMentionClick } from '~/composables/useMentionClick'
 import { useSpaces } from '~/composables/useSpaces'
 import { useUsers } from '~/composables/useUsers'
+import { useNotifications } from '~/composables/useNotifications'
 import type { AppUser } from '~/types/user'
 
 definePageMeta({ middleware: ['auth'] })
@@ -18,6 +19,7 @@ const { openAuthorProfile } = useAuthorProfileModal()
 const { handleMentionClick } = useMentionClick()
 const { fetchReactorUids } = useSpaces()
 const { fetchUsers } = useUsers()
+const { sendMentionNotifications } = useNotifications()
 
 await store.fetchPostsForSpace(spaceId.value)
 const postRef = store.getPost(postId)
@@ -70,6 +72,13 @@ const submitComment = async () => {
   const content = commentInput.value
   commentInput.value = ''
   await store.addComment(post.value.id, content)
+  await sendMentionNotifications(
+    content,
+    user.value?.displayName ?? 'テストユーザー',
+    spaceId.value,
+    post.value.id,
+    'comment',
+  )
 }
 
 // ── 編集 ─────────────────────────────────────────────────────────────
@@ -232,7 +241,11 @@ const deletePost = async () => {
               <p class="text-sm font-semibold text-gray-800">{{ comment.authorName }}
                 <span class="font-normal text-xs text-gray-400 ml-1">{{ comment.postedAt }}</span>
               </p>
-              <p class="text-sm text-gray-700 mt-0.5 leading-relaxed">{{ comment.content }}</p>
+              <div
+                class="text-sm text-gray-700 mt-0.5 leading-relaxed prose prose-sm max-w-none"
+                v-html="comment.content"
+                @click="handleMentionClick"
+              />
             </div>
           </div>
         </div>
@@ -244,12 +257,11 @@ const deletePost = async () => {
             {{ user?.displayName?.charAt(0) ?? 'T' }}
           </div>
           <div class="flex-1 space-y-2">
-            <textarea
+            <RichTextEditor
               v-model="commentInput"
-              rows="2"
-              placeholder="コメントを入力..."
-              class="input-field resize-none text-sm"
-              @keydown.ctrl.enter.prevent="submitComment"
+              placeholder="@名前でメンション、コメントを入力..."
+              class="min-h-[70px]"
+              upload-path-prefix="richtext/posts"
             />
             <div class="flex justify-end">
               <button
