@@ -302,6 +302,11 @@ const saveEdit = async () => {
   editContent.value = ''
 }
 
+const handleDeletePost = async (postId: string) => {
+  if (!confirm('この投稿を削除しますか？')) return
+  await store.deletePost(postId)
+}
+
 // ── メンバーカラー ────────────────────────────────────────────────────
 const getGroupColor = (groupId?: string) => groupId ? getGroupColorClass(groupId) : 'bg-gray-400'
 </script>
@@ -610,6 +615,13 @@ const getGroupColor = (groupId?: string) => groupId ? getGroupColorClass(groupId
                   @click="openEdit(post)"
                 >
                   <Icon name="heroicons:pencil-square" class="h-3.5 w-3.5" />
+                </button>
+                <button
+                  v-if="post.authorId === (user?.uid ?? 'mock-user-123')"
+                  class="text-xs text-gray-400 hover:text-red-500 transition flex items-center gap-0.5"
+                  @click="handleDeletePost(post.id)"
+                >
+                  <Icon name="heroicons:trash" class="h-3.5 w-3.5" />
                 </button>
               </div>
               <NuxtLink

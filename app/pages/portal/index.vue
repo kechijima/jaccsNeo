@@ -187,6 +187,11 @@ const handleDeleteComment = async (postId: string, commentId: string) => {
   await store.deleteComment(postId, commentId)
 }
 
+const handleDeletePost = async (postId: string) => {
+  if (!confirm('この投稿を削除しますか？')) return
+  await store.deletePost(postId)
+}
+
 // ── スペース / イベント ───────────────────────────────────────────────
 const spaceColorMap: Record<string, string> = {
   all:     'bg-green-100 text-green-700',
@@ -431,13 +436,23 @@ const upcomingEvents = computed(() =>
             </button>
             <div class="flex-1 min-w-0">
               <!-- メタ情報 -->
-              <div class="flex items-center gap-2 flex-wrap">
-                <span class="font-semibold text-sm text-gray-900">{{ post.authorName }}</span>
-                <span class="text-xs text-gray-400">{{ post.postedAt }}</span>
-                <span class="badge text-xs" :class="post.spaceColor">{{ post.spaceName }}</span>
-                <span v-if="post.isPinned" class="badge bg-amber-50 text-amber-600 text-xs flex items-center gap-0.5">
-                  <Icon name="heroicons:bookmark-solid" class="h-3 w-3" />ピン留め
-                </span>
+              <div class="flex items-start justify-between gap-2">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="font-semibold text-sm text-gray-900">{{ post.authorName }}</span>
+                  <span class="text-xs text-gray-400">{{ post.postedAt }}</span>
+                  <span class="badge text-xs" :class="post.spaceColor">{{ post.spaceName }}</span>
+                  <span v-if="post.isPinned" class="badge bg-amber-50 text-amber-600 text-xs flex items-center gap-0.5">
+                    <Icon name="heroicons:bookmark-solid" class="h-3 w-3" />ピン留め
+                  </span>
+                </div>
+                <button
+                  v-if="post.authorId === (user?.uid ?? 'mock-user-123')"
+                  type="button"
+                  class="text-xs text-gray-400 hover:text-red-500 transition shrink-0 flex items-center gap-0.5"
+                  @click="handleDeletePost(post.id)"
+                >
+                  <Icon name="heroicons:trash" class="h-3.5 w-3.5" />
+                </button>
               </div>
 
               <!-- 本文（タップで詳細へ） -->
