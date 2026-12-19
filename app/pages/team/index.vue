@@ -9,10 +9,23 @@ const { canViewGlobalDashboard } = usePermission()
 const currentMonth = new Date().toLocaleDateString('ja-JP', { year: 'numeric', month: 'long' })
 
 const { loading: statsLoading, groupStats, serviceRanking, fpRanking, monthlyTrend, load: loadTeamStats, myStats, myStatsLoading, loadMyStats } = useTeamStats()
-if (canViewGlobalDashboard.value) {
-  await loadTeamStats()
-} else {
-  await loadMyStats()
+
+// 以前はここでエラーが起きると、トップレベルawaitのため画面全体が真っ白のまま
+// 何も表示されなくなっていた（原因が分かりにくかった）。取得に失敗した場合は
+// エラーメッセージを表示するようにする
+const loadError = ref('')
+try {
+  if (canViewGlobalDashboard.value) {
+    await loadTeamStats()
+  } else {
+    await loadMyStats()
+  }
+} catch (e) {
+  console.error('チーム統計の取得に失敗しました', e)
+  const msg = e instanceof Error ? e.message : String(e)
+  loadError.value = /requires an? .*index/i.test(msg)
+    ? '集計に必要なデータベースの設定（インデックス）がまだ反映されていない可能性があります。時間をおいて再度お試しください。'
+    : `データの取得に失敗しました。時間をおいて再度お試しください。（詳細: ${msg}）`
 }
 
 const fpRankingWithBadge = computed(() =>
@@ -53,8 +66,14 @@ const maxTotal = computed(() => Math.max(1, ...monthlyTrend.value.map(m => m.tot
       </div>
     </div>
 
+    <!-- エラー -->
+    <div v-if="loadError" class="card p-12 text-center">
+      <Icon name="heroicons:exclamation-triangle" class="h-10 w-10 text-amber-300 mx-auto mb-3" />
+      <p class="text-sm text-gray-500">{{ loadError }}</p>
+    </div>
+
     <!-- 全体ダッシュボード -->
-    <template v-if="canViewGlobalDashboard">
+    <template v-else-if="canViewGlobalDashboard">
 
       <!-- グループ別KPI -->
       <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
