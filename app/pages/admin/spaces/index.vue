@@ -4,7 +4,7 @@ import { useSpaces } from '~/composables/useSpaces'
 
 definePageMeta({ middleware: ['auth', 'admin'] })
 
-const { fetchAllSpaces, archiveSpace } = useSpaces()
+const { fetchAllSpaces, archiveSpace, syncPostCount } = useSpaces()
 
 const typeLabelMap: Record<string, string> = {
   report:  '報告・連絡',
@@ -74,6 +74,21 @@ const toggleArchive = async (id: string) => {
     s.isArchived = !s.isArchived
   } finally {
     togglingId.value = null
+  }
+}
+
+// ── 投稿数の再集計 ────────────────────────────────────────────────────
+// 投稿の削除経路によってはpostCountと実際の件数がずれることがあるため、
+// サーバー側の集計クエリで実件数を数え直して書き戻せるようにする
+const syncingId = ref<string | null>(null)
+const handleSyncPostCount = async (id: string) => {
+  const s = allSpaces.value.find(sp => sp.id === id)
+  if (!s) return
+  syncingId.value = id
+  try {
+    s.postCount = await syncPostCount(id)
+  } finally {
+    syncingId.value = null
   }
 }
 </script>
@@ -146,12 +161,13 @@ const toggleArchive = async (id: string) => {
               <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 whitespace-nowrap">種別</th>
               <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 whitespace-nowrap">説明</th>
               <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 whitespace-nowrap">状態</th>
+              <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 whitespace-nowrap">投稿数</th>
               <th class="px-4 py-3" />
             </tr>
           </thead>
           <tbody class="divide-y divide-gray-50">
             <tr v-if="spaces.length === 0">
-              <td colspan="5" class="py-12 text-center text-gray-400">
+              <td colspan="6" class="py-12 text-center text-gray-400">
                 <Icon name="heroicons:chat-bubble-left-right" class="h-10 w-10 mx-auto mb-2 text-gray-200" />
                 条件に一致するスペースがありません
               </td>
@@ -179,6 +195,20 @@ const toggleArchive = async (id: string) => {
                 <span class="badge text-xs" :class="space.isArchived ? 'bg-gray-100 text-gray-500' : 'bg-green-100 text-green-700'">
                   {{ space.isArchived ? 'アーカイブ' : 'アクティブ' }}
                 </span>
+              </td>
+              <td class="px-4 py-3 whitespace-nowrap">
+                <div class="flex items-center gap-1.5">
+                  <span class="text-gray-700">{{ space.postCount ?? '—' }}件</span>
+                  <button
+                    type="button"
+                    class="text-gray-300 hover:text-primary-600 transition disabled:opacity-40"
+                    title="実際の件数で再集計する"
+                    :disabled="syncingId === space.id"
+                    @click="handleSyncPostCount(space.id)"
+                  >
+                    <Icon name="heroicons:arrow-path" class="h-3.5 w-3.5" :class="syncingId === space.id && 'animate-spin'" />
+                  </button>
+                </div>
               </td>
               <td class="px-4 py-3 text-right whitespace-nowrap">
                 <div class="flex items-center justify-end gap-3">
