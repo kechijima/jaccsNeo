@@ -356,6 +356,14 @@ export const useSpaces = () => {
     })
   }
 
+  // ===== コメント削除 =====
+  const deleteComment = async (spaceId: string, postId: string, commentId: string): Promise<void> => {
+    await deleteDoc(doc($db, 'spaces', spaceId, 'posts', postId, 'comments', commentId))
+    await updateDoc(doc($db, 'spaces', spaceId, 'posts', postId), {
+      commentCount: increment(-1),
+    })
+  }
+
   // ===== 初回移行：モックのスペース・投稿データをFirestoreへ一括投入 =====
   // 全体スペース(s001)・Reteraceグループ活動報告(s002)を含む既存6スペースを
   // data/mock.ts の内容のまま登録する（固定ID・冪等）
@@ -428,6 +436,7 @@ export const useSpaces = () => {
     fetchReactorUids,
     fetchComments,
     createComment,
+    deleteComment,
     seedFromMock,
   }
 }

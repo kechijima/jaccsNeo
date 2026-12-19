@@ -182,6 +182,11 @@ const submitComment = async (postId: string) => {
   }
 }
 
+const handleDeleteComment = async (postId: string, commentId: string) => {
+  if (!confirm('このコメントを削除しますか？')) return
+  await store.deleteComment(postId, commentId)
+}
+
 // ── スペース / イベント ───────────────────────────────────────────────
 const spaceColorMap: Record<string, string> = {
   all:     'bg-green-100 text-green-700',
@@ -501,8 +506,18 @@ const upcomingEvents = computed(() =>
                     <img v-if="comment.authorAvatarUrl" :src="comment.authorAvatarUrl" alt="" class="h-full w-full object-cover" />
                     <template v-else>{{ comment.authorInitial }}</template>
                   </div>
-                  <div>
-                    <p class="text-xs font-semibold text-gray-700">{{ comment.authorName }} <span class="font-normal text-gray-400">{{ comment.postedAt }}</span></p>
+                  <div class="flex-1">
+                    <div class="flex items-start justify-between gap-2">
+                      <p class="text-xs font-semibold text-gray-700">{{ comment.authorName }} <span class="font-normal text-gray-400">{{ comment.postedAt }}</span></p>
+                      <button
+                        v-if="comment.authorId === (user?.uid ?? 'mock-user-123')"
+                        type="button"
+                        class="text-xs text-gray-400 hover:text-red-500 transition shrink-0"
+                        @click="handleDeleteComment(post.id, comment.id)"
+                      >
+                        <Icon name="heroicons:trash" class="h-3 w-3" />
+                      </button>
+                    </div>
                     <div
                       class="text-xs text-gray-600 mt-0.5 prose prose-sm max-w-none"
                       v-html="comment.content"

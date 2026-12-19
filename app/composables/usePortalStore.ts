@@ -315,6 +315,14 @@ export const usePortalStore = () => {
     post.showComments = true
   }
 
+  const deleteComment = async (postId: string, commentId: string): Promise<void> => {
+    const post = posts.value.find(p => p.id === postId)
+    if (!post) return
+    await spacesApi.deleteComment(post.spaceId, postId, commentId)
+    post.comments = post.comments.filter(c => c.id !== commentId)
+    post.commentCount = post.comments.length
+  }
+
   const editPost = async (postId: string, newContent: string): Promise<void> => {
     const post = posts.value.find(p => p.id === postId)
     if (!post) return
@@ -356,6 +364,6 @@ export const usePortalStore = () => {
     fetchSpaces, fetchPostsForSpace, fetchAllPosts, fetchRecentPostsPreview, ensureCommentsLoaded,
     loadMorePostsForSpace, hasMorePostsForSpace,
     getPostsBySpace, getPost, myDrafts,
-    addPost, toggleReaction, addComment, editPost, publishDraft, deletePost,
+    addPost, toggleReaction, addComment, deleteComment, editPost, publishDraft, deletePost,
   }
 }

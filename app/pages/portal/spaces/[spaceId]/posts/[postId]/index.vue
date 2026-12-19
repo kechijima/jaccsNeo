@@ -81,6 +81,12 @@ const submitComment = async () => {
   )
 }
 
+const handleDeleteComment = async (commentId: string) => {
+  if (!post.value) return
+  if (!confirm('このコメントを削除しますか？')) return
+  await store.deleteComment(post.value.id, commentId)
+}
+
 // ── 編集 ─────────────────────────────────────────────────────────────
 const isEditing = ref(false)
 const editContent = ref('')
@@ -238,9 +244,19 @@ const deletePost = async () => {
               <template v-else>{{ comment.authorInitial }}</template>
             </div>
             <div class="flex-1">
-              <p class="text-sm font-semibold text-gray-800">{{ comment.authorName }}
-                <span class="font-normal text-xs text-gray-400 ml-1">{{ comment.postedAt }}</span>
-              </p>
+              <div class="flex items-start justify-between gap-2">
+                <p class="text-sm font-semibold text-gray-800">{{ comment.authorName }}
+                  <span class="font-normal text-xs text-gray-400 ml-1">{{ comment.postedAt }}</span>
+                </p>
+                <button
+                  v-if="comment.authorId === (user?.uid ?? 'mock-user-123')"
+                  type="button"
+                  class="text-xs text-gray-400 hover:text-red-500 transition shrink-0"
+                  @click="handleDeleteComment(comment.id)"
+                >
+                  <Icon name="heroicons:trash" class="h-3.5 w-3.5" />
+                </button>
+              </div>
               <div
                 class="text-sm text-gray-700 mt-0.5 leading-relaxed prose prose-sm max-w-none"
                 v-html="comment.content"
