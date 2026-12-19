@@ -61,22 +61,23 @@ const resetFilters = () => {
   sortBy.value         = 'new'
 }
 
-// 投稿者の選択肢（実際に投稿がある著者から動的に生成。脱退済みユーザーは除く）
-const authorOptions = computed(() => {
-  const map = new Map<string, string>()
-  for (const p of store.posts.value) {
-    if (p.authorId) map.set(p.authorId, p.authorName)
-  }
-  const withdrawnUids = new Set(members.value.filter(u => u.isWithdrawn).map(u => u.uid))
-  return [...map.entries()]
-    .filter(([id]) => !withdrawnUids.has(id))
-    .map(([id, name]) => ({ id, name }))
-    .sort((a, b) => a.name.localeCompare(b.name, 'ja'))
-})
+// 投稿者の選択肢（ユーザー管理の現在のユーザー一覧から生成。投稿の著者名は投稿時点の
+// スナップショットのため、改名・テストアカウント等で古い表記が残ることがあり、
+// 常に最新のユーザー管理データを参照する。脱退済みユーザーは除く）
+const authorOptions = computed(() =>
+  members.value
+    .filter(u => !u.isWithdrawn)
+    .map(u => ({ id: u.uid, name: u.displayName }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'ja')),
+)
 
 // スペース・ユーザーの絞り込み用コンボボックス（SearchableSelect）の選択肢
+// store.spaces.value は fetchSpaces() 側で既にアーカイブ済みを除外しているが、
+// 絞り込み欄として誤って出てしまうことがないよう、ここでも念のため除外しておく
 const spaceOptions = computed(() =>
-  store.spaces.value.map(s => ({ id: s.id, label: s.name })),
+  store.spaces.value
+    .filter(s => !s.isArchived)
+    .map(s => ({ id: s.id, label: s.name })),
 )
 const authorSelectOptions = computed(() =>
   authorOptions.value.map(a => ({ id: a.id, label: a.name })),
