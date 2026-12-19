@@ -358,11 +358,26 @@ export const usePortalStore = () => {
   const hasMorePostsForSpace = (spaceId: Ref<string> | string) =>
     computed(() => spaceHasMore.value[unref(spaceId)] ?? false)
 
+  // ── 掲示板トップ（全スペース合算フィード）用の「さらに表示する」 ──────────
+  // 各スペースは初回にPOSTS_PAGE_SIZE件ずつしか取得していないため、どれか1つの
+  // スペースでも次ページがあれば「さらに表示する」を出し、押下時は次ページが
+  // あるスペース全てを並行して1ページ分ずつ追加取得する（取得結果は既存の
+  // posts（共有state）にマージされ、合算フィードの並び替え・絞り込みに自動反映される）
+  const hasMoreAllPosts = computed(() => spaces.value.some(s => spaceHasMore.value[s.id]))
+
+  const loadMoreAllPosts = async (): Promise<void> => {
+    await Promise.all(
+      spaces.value
+        .filter(s => spaceHasMore.value[s.id])
+        .map(s => loadMorePostsForSpace(s.id)),
+    )
+  }
+
   return {
     spaces, spacesLoaded, posts,
     previewPosts,
     fetchSpaces, fetchPostsForSpace, fetchAllPosts, fetchRecentPostsPreview, ensureCommentsLoaded,
-    loadMorePostsForSpace, hasMorePostsForSpace,
+    loadMorePostsForSpace, hasMorePostsForSpace, hasMoreAllPosts, loadMoreAllPosts,
     getPostsBySpace, getPost, myDrafts,
     addPost, toggleReaction, addComment, deleteComment, editPost, publishDraft, deletePost,
   }

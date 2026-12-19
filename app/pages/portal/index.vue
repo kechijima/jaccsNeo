@@ -61,16 +61,26 @@ const resetFilters = () => {
   sortBy.value         = 'new'
 }
 
-// 投稿者の選択肢（実際に投稿がある著者から動的に生成）
+// 投稿者の選択肢（実際に投稿がある著者から動的に生成。脱退済みユーザーは除く）
 const authorOptions = computed(() => {
   const map = new Map<string, string>()
   for (const p of store.posts.value) {
     if (p.authorId) map.set(p.authorId, p.authorName)
   }
+  const withdrawnUids = new Set(members.value.filter(u => u.isWithdrawn).map(u => u.uid))
   return [...map.entries()]
+    .filter(([id]) => !withdrawnUids.has(id))
     .map(([id, name]) => ({ id, name }))
     .sort((a, b) => a.name.localeCompare(b.name, 'ja'))
 })
+
+// スペース・ユーザーの絞り込み用コンボボックス（SearchableSelect）の選択肢
+const spaceOptions = computed(() =>
+  store.spaces.value.map(s => ({ id: s.id, label: s.name })),
+)
+const authorSelectOptions = computed(() =>
+  authorOptions.value.map(a => ({ id: a.id, label: a.name })),
+)
 
 const isFiltering = computed(() =>
   searchQuery.value.trim() !== '' || activeFilterCount.value > 0
@@ -190,6 +200,18 @@ const handleDeleteComment = async (postId: string, commentId: string) => {
 const handleDeletePost = async (postId: string) => {
   if (!confirm('この投稿を削除しますか？')) return
   await store.deletePost(postId)
+}
+
+// 「さらに表示する」：各スペース10件ずつしか取得していないため、次ページが
+// あるスペース全てから追加取得する（結果は共有stateにマージされ自動反映される）
+const loadingMorePosts = ref(false)
+const handleLoadMorePosts = async () => {
+  loadingMorePosts.value = true
+  try {
+    await store.loadMoreAllPosts()
+  } finally {
+    loadingMorePosts.value = false
+  }
 }
 
 // ── スペース / イベント ───────────────────────────────────────────────
@@ -345,18 +367,24 @@ const upcomingEvents = computed(() =>
           <!-- スペース -->
           <div class="space-y-1">
             <label class="text-xs font-medium text-gray-500">スペース</label>
-            <select v-model="filterSpaceId" class="input-field text-sm py-1.5">
-              <option value="">すべてのスペース</option>
-              <option v-for="s in store.spaces.value" :key="s.id" :value="s.id">{{ s.name }}</option>
-            </select>
+            <SearchableSelect
+              v-model="filterSpaceId"
+              :items="spaceOptions"
+              placeholder="すべてのスペース"
+              clear-label="すべてのスペース"
+              search-placeholder="スペース名で検索..."
+            />
           </div>
           <!-- ユーザー -->
           <div class="space-y-1">
             <label class="text-xs font-medium text-gray-500">ユーザー</label>
-            <select v-model="filterAuthorId" class="input-field text-sm py-1.5">
-              <option value="">すべてのユーザー</option>
-              <option v-for="a in authorOptions" :key="a.id" :value="a.id">{{ a.name }}</option>
-            </select>
+            <SearchableSelect
+              v-model="filterAuthorId"
+              :items="authorSelectOptions"
+              placeholder="すべてのユーザー"
+              clear-label="すべてのユーザー"
+              search-placeholder="名前で検索..."
+            />
           </div>
           <!-- 開始日 -->
           <div class="space-y-1">
@@ -552,6 +580,19 @@ const upcomingEvents = computed(() =>
               </div>
             </div>
           </div>
+        </div>
+
+        <!-- さらに表示する -->
+        <div v-if="!isFiltering && store.hasMoreAllPosts.value" class="text-center pt-2">
+          <button
+            type="button"
+            class="btn-secondary text-sm"
+            :disabled="loadingMorePosts"
+            @click="handleLoadMorePosts"
+          >
+            <Icon v-if="loadingMorePosts" name="heroicons:arrow-path" class="h-4 w-4 animate-spin mr-1" />
+            {{ loadingMorePosts ? '読み込み中...' : 'さらに表示する' }}
+          </button>
         </div>
 
       </div>

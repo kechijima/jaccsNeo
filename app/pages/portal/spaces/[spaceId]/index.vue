@@ -129,15 +129,17 @@ const resetFilters = () => {
 const totalReactions = (p: { reactions: Record<string, number> }) =>
   Object.values(p.reactions).reduce((sum, n) => sum + n, 0)
 
-// 投稿者の選択肢（このスペースに実際に投稿がある著者から動的に生成）
+// 投稿者の選択肢（このスペースに実際に投稿がある著者から動的に生成。脱退済みユーザーは除く）
 const authorOptions = computed(() => {
   const map = new Map<string, string>()
   for (const p of spacePosts.value) {
     if (p.authorId) map.set(p.authorId, p.authorName)
   }
+  const withdrawnUids = new Set(members.value.filter(u => u.isWithdrawn).map(u => u.uid))
   return [...map.entries()]
-    .map(([id, name]) => ({ id, name }))
-    .sort((a, b) => a.name.localeCompare(b.name, 'ja'))
+    .filter(([id]) => !withdrawnUids.has(id))
+    .map(([id, name]) => ({ id, label: name }))
+    .sort((a, b) => a.label.localeCompare(b.label, 'ja'))
 })
 
 const regularPosts = computed(() => {
@@ -555,10 +557,13 @@ const getGroupColor = (groupId?: string) => groupId ? getGroupColorClass(groupId
           <div class="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
             <div>
               <label class="block text-xs font-medium text-gray-500 mb-1">投稿者</label>
-              <select v-model="filterAuthorId" class="input-field text-sm py-1.5">
-                <option value="">すべて</option>
-                <option v-for="a in authorOptions" :key="a.id" :value="a.id">{{ a.name }}</option>
-              </select>
+              <SearchableSelect
+                v-model="filterAuthorId"
+                :items="authorOptions"
+                placeholder="すべて"
+                clear-label="すべて"
+                search-placeholder="名前で検索..."
+              />
             </div>
             <div>
               <label class="block text-xs font-medium text-gray-500 mb-1">期間（開始）</label>
