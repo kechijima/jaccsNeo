@@ -119,6 +119,17 @@ export default defineNuxtConfig({
           onload: "this.media='all'",
         },
       ],
+      script: [
+        // ブラウザのスクロール位置自動復元（history.scrollRestoration）が原因で、
+        // F5等のリロード直後、Vue起動前の静的な読み込み画面（spa-loading-template.html。
+        // min-h-screen程度の短いコンテンツ）に対して、直前のページ（長いフォーム画面等）
+        // での深いスクロール位置がそのまま適用され、スクロールしないとロゴ・読み込み中表示
+        // が見えない不具合があった。SPAとして独自に遷移時のスクロール位置を管理するため、
+        // ネイティブの自動復元は無効化し、読み込み画面は常に先頭から表示されるようにする
+        {
+          innerHTML: "try{if('scrollRestoration' in history){history.scrollRestoration='manual'}window.scrollTo(0,0)}catch(e){}",
+        },
+      ],
     },
   },
 

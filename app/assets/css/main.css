@@ -77,6 +77,14 @@
   }
 }
 
+/* iOS Safariはinput[type="date"]・input[type="month"]の値表示部分（シャドウDOM）を
+   独自に中央揃え・大きめのフォントサイズで描画するため、隣接する通常のテキスト入力欄
+   （.input-field）と高さ・文字揃えが揃わず見た目が崩れる。他のinput同様に左揃えにする */
+input[type="date"]::-webkit-date-and-time-value,
+input[type="month"]::-webkit-date-and-time-value {
+  text-align: left;
+}
+
 /* ===== 文字色・コントラスト強化 =====
    本文の主要な文字色（text-gray-900）は完全な黒に統一し、よく使われる
    準主要テキスト（text-gray-600/500/400）は、背景が白系であることを前提に

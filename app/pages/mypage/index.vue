@@ -290,39 +290,41 @@ const titleBadgeIcon = computed(() => TITLE_BADGE_ICONS[user.value?.position as 
     <template v-if="user">
 
     <!-- プロフィールカード -->
-    <div class="card p-5 flex items-center gap-4">
-      <div class="relative shrink-0">
-        <UserAvatar
-          :avatar-url="user.avatarUrl"
-          :display-name="user.displayName"
-          :group-id="user.groupId"
-          size="lg"
-        />
-        <div v-if="uploadingPhoto" class="absolute inset-0 flex items-center justify-center rounded-full bg-black/40">
-          <Icon name="heroicons:arrow-path" class="h-5 w-5 text-white animate-spin" />
+    <div class="card p-5 flex flex-col sm:flex-row sm:items-center gap-4">
+      <div class="flex items-center gap-4 flex-1 min-w-0">
+        <div class="relative shrink-0">
+          <UserAvatar
+            :avatar-url="user.avatarUrl"
+            :display-name="user.displayName"
+            :group-id="user.groupId"
+            size="lg"
+          />
+          <div v-if="uploadingPhoto" class="absolute inset-0 flex items-center justify-center rounded-full bg-black/40">
+            <Icon name="heroicons:arrow-path" class="h-5 w-5 text-white animate-spin" />
+          </div>
+        </div>
+        <div class="flex-1 min-w-0">
+          <p class="text-lg font-bold text-gray-900">{{ formatDisplayName(user) }}</p>
+          <div class="flex items-center gap-2 flex-wrap mt-1">
+            <span class="badge bg-primary-50 text-primary-700 text-xs flex items-center gap-1">
+              <img v-if="titleBadgeIcon" :src="titleBadgeIcon" :alt="user.position" class="h-6 w-6" />
+              {{ user.position }}
+            </span>
+            <span
+              v-for="b in activeBadges"
+              :key="b.value"
+              class="badge bg-amber-50 text-amber-700 text-xs flex items-center gap-1"
+            >
+              <img :src="b.icon" :alt="b.label" class="h-6 w-6" />
+              {{ b.label }}
+            </span>
+            <span class="badge bg-gray-100 text-gray-600 text-xs">{{ groupLabel }}</span>
+            <span class="text-xs text-gray-400">{{ user.email }}</span>
+          </div>
+          <p v-if="photoError" class="text-xs text-red-500 mt-1">{{ photoError }}</p>
         </div>
       </div>
-      <div class="flex-1 min-w-0">
-        <p class="text-lg font-bold text-gray-900">{{ formatDisplayName(user) }}</p>
-        <div class="flex items-center gap-2 flex-wrap mt-1">
-          <span class="badge bg-primary-50 text-primary-700 text-xs flex items-center gap-1">
-            <img v-if="titleBadgeIcon" :src="titleBadgeIcon" :alt="user.position" class="h-6 w-6" />
-            {{ user.position }}
-          </span>
-          <span
-            v-for="b in activeBadges"
-            :key="b.value"
-            class="badge bg-amber-50 text-amber-700 text-xs flex items-center gap-1"
-          >
-            <img :src="b.icon" :alt="b.label" class="h-6 w-6" />
-            {{ b.label }}
-          </span>
-          <span class="badge bg-gray-100 text-gray-600 text-xs">{{ groupLabel }}</span>
-          <span class="text-xs text-gray-400">{{ user.email }}</span>
-        </div>
-        <p v-if="photoError" class="text-xs text-red-500 mt-1">{{ photoError }}</p>
-      </div>
-      <div class="shrink-0">
+      <div class="shrink-0 self-start sm:self-auto">
         <button class="btn-secondary text-xs flex items-center gap-1" :disabled="uploadingPhoto" @click="photoInputRef?.click()">
           <Icon name="heroicons:camera" class="h-3.5 w-3.5" />
           写真変更
