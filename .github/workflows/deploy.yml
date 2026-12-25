@@ -53,3 +53,10 @@ jobs:
         run: npx firebase-tools@13 deploy --only functions --project jaccsneo --non-interactive
         env:
           GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firebase-service-account.json
+
+      # firestore.indexes.jsonの変更はHosting/Functionsのデプロイに含まれず反映されないため、
+      # 同じサービスアカウント認証情報を使ってインデックスのデプロイもCIに組み込む
+      - name: Deploy Firestore indexes
+        run: npx firebase-tools@13 deploy --only firestore:indexes --project jaccsneo --non-interactive
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firebase-service-account.json
