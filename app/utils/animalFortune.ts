@@ -82,3 +82,7 @@ export const getAnimalFortune = (dob: string | undefined | null): AnimalFortuneR
 
   return { ...STAGE_TO_ANIMAL[STAGE_ORDER[stageIndex]], color: STEM_TO_COLOR[stemIndex] }
 }
+
+// 動物占いの逆引き検索（動物を選んでメンバーを探す等）用に、12種類の動物一覧を公開する
+export const ALL_ANIMALS: Pick<AnimalFortuneResult, 'animal' | 'emoji'>[] =
+  STAGE_ORDER.map(stage => ({ animal: STAGE_TO_ANIMAL[stage].animal, emoji: STAGE_TO_ANIMAL[stage].emoji }))

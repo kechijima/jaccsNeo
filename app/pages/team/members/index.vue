@@ -7,6 +7,7 @@ import { useGroupLabels } from '~/composables/useGroupLabels'
 import { useDisplayName } from '~/composables/useDisplayName'
 import { useSpecialTeams } from '~/composables/useSpecialTeams'
 import type { SpecialTeamDef } from '~/types/specialTeam'
+import { getAnimalFortune, ALL_ANIMALS } from '~/utils/animalFortune'
 
 definePageMeta({ middleware: ['auth'] })
 
@@ -15,7 +16,7 @@ const { fetchGroups } = useGroups()
 const { fetchAll: fetchSpecialTeams } = useSpecialTeams()
 const { getGroupColor, getGroupBadgeClass, ensureLoaded: ensureGroupLabelsLoaded } = useGroupLabels()
 const { format: formatDisplayName } = useDisplayName()
-const viewMode = ref<'list' | 'lookup'>('list')
+const viewMode = ref<'list' | 'lookup' | 'animal'>('list')
 
 // ── ディレクター逆引き検索（添付Excelの検索インデックスを取り込んだデータ） ──
 const {
@@ -48,6 +49,17 @@ const supportPercentage = (memberName: string): number | null => {
   if (hasMain || hasSub) return 100
   return null
 }
+
+// ── 動物占い逆引き検索（動物を選ぶと、その動物に該当するメンバーを一覧表示する） ──
+const selectedAnimal = ref('')
+const animalLookupResults = computed(() => {
+  if (!selectedAnimal.value) return []
+  return allUsersRef.value
+    .map(u => ({ user: u, fortune: getAnimalFortune(u.birthday) }))
+    .filter((r): r is { user: AppUser; fortune: NonNullable<ReturnType<typeof getAnimalFortune>> } =>
+      r.fortune?.animal === selectedAnimal.value)
+    .sort((a, b) => a.user.displayName.localeCompare(b.user.displayName, 'ja'))
+})
 
 interface MemberRow {
   uid: string
@@ -248,6 +260,70 @@ const filteredGroups = computed<GroupRow[]>(() => {
         >
           <Icon name="heroicons:magnifying-glass" class="h-3.5 w-3.5" />ディレクター逆引き
         </button>
+        <button
+          type="button"
+          class="px-4 py-1.5 font-medium transition flex items-center gap-1.5"
+          :class="viewMode === 'animal' ? 'bg-primary-600 text-white' : 'text-gray-500 hover:bg-gray-50'"
+          @click="viewMode = 'animal'"
+        >
+          <Icon name="heroicons:sparkles" class="h-3.5 w-3.5" />動物占い逆引き
+        </button>
+      </div>
+    </div>
+
+    <!-- 動物占い逆引き検索 -->
+    <div v-if="viewMode === 'animal'" class="space-y-4">
+      <div class="card p-4">
+        <label class="block text-sm font-medium text-gray-700 mb-2">動物で検索</label>
+        <div class="flex flex-wrap gap-2">
+          <button
+            type="button"
+            class="badge text-sm px-3 py-1.5 transition"
+            :class="!selectedAnimal ? 'bg-primary-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'"
+            @click="selectedAnimal = ''"
+          >すべて</button>
+          <button
+            v-for="a in ALL_ANIMALS"
+            :key="a.animal"
+            type="button"
+            class="badge text-sm px-3 py-1.5 transition"
+            :class="selectedAnimal === a.animal ? 'bg-primary-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'"
+            @click="selectedAnimal = a.animal"
+          >{{ a.emoji }} {{ a.animal }}</button>
+        </div>
+      </div>
+
+      <div v-if="!selectedAnimal" class="card p-12 text-center">
+        <Icon name="heroicons:sparkles" class="h-10 w-10 text-gray-200 mx-auto mb-2" />
+        <p class="text-sm text-gray-400">動物を選ぶと、該当するメンバーが表示されます</p>
+      </div>
+
+      <div v-else-if="animalLookupResults.length === 0" class="card p-12 text-center">
+        <Icon name="heroicons:exclamation-circle" class="h-10 w-10 text-gray-200 mx-auto mb-2" />
+        <p class="text-sm text-gray-400">該当するメンバーが見つかりませんでした</p>
+      </div>
+
+      <div v-else class="card overflow-hidden">
+        <div class="px-5 py-3 border-b border-gray-100 text-xs text-gray-400">{{ animalLookupResults.length }}名</div>
+        <div class="divide-y divide-gray-50">
+          <NuxtLink
+            v-for="r in animalLookupResults"
+            :key="r.user.uid"
+            :to="`/team/${r.user.uid}`"
+            class="flex items-center justify-between px-5 py-3 hover:bg-gray-50 transition-colors"
+          >
+            <div class="flex items-center gap-3">
+              <UserAvatar
+                :avatar-url="r.user.avatarUrl"
+                :display-name="r.user.displayName"
+                :group-id="r.user.groupId"
+                size="md"
+              />
+              <p class="text-sm font-medium text-gray-900">{{ r.user.displayName }}</p>
+            </div>
+            <span class="text-xs text-gray-400">{{ r.fortune.color }}の{{ r.fortune.animal }}</span>
+          </NuxtLink>
+        </div>
       </div>
     </div>
 
