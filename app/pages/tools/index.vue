@@ -20,6 +20,12 @@ const tools = [
     icon: 'heroicons:folder',
     to: '/tools/files',
   },
+  {
+    label: '組合所属変更',
+    description: '新規・プラン変更・ディレクター変更・組合変更・脱退等の申請内容を記録します',
+    icon: 'heroicons:arrows-right-left',
+    to: '/tools/kumiai-transfers',
+  },
 ]
 </script>
 

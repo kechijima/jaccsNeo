@@ -90,3 +90,109 @@ export interface ManagedFileForm {
   visibleGroupIds?: string[]
   minTitleLevel?: string
 }
+
+// ===================================================
+// 業務ツールアプリ: 組合所属変更
+// ===================================================
+export type KumiaiTransferType =
+  | 'new' | 'plan_change' | 'director_change' | 'kumiai_change' | 'invoice_register' | 'withdraw' | 'group_change'
+
+export const KUMIAI_TRANSFER_TYPE_LABELS: Record<KumiaiTransferType, string> = {
+  new:               '新規',
+  plan_change:       'プラン変更',
+  director_change:   'ディレクター変更',
+  kumiai_change:     '組合変更',
+  invoice_register:  'インボイス登録',
+  withdraw:          '脱退',
+  group_change:      'グループ変更',
+}
+
+export type KumiaiTransferProgress = '済' | '未済'
+
+export interface KumiaiTransferRecord {
+  id: string
+  requestType: KumiaiTransferType
+  kumiaiName: string
+  memberName: string
+  kana?: string
+  age?: number
+  applyMonth?: string          // 例: '2027年1月'
+  priorOccupation?: string     // サラリーの職業（新規登録時）
+  groupNames: string[]         // 所属グループ（複数可。例: ['Reteraceグループ']）
+
+  // 新規組合員
+  mainDirector?: string
+  subDirector?: string
+  referrer?: string
+  newPlan?: string              // 新規時の適用プラン／プラン変更時の変更後プラン
+  launchDate?: string           // 立上げ日（YYYY-MM-DD）
+  day100Date?: string           // 立上げ日の100日後（自動計算）
+  jaccsRegistered?: KumiaiTransferProgress
+  selfIntroPosted?: KumiaiTransferProgress
+  profileEdited?: KumiaiTransferProgress
+
+  // インボイス・請求書
+  invoiceRegistered?: '有' | '無'
+  invoiceNumber?: string
+  billingAddress?: string
+
+  // プラン変更
+  currentPlan?: string
+  planChangeEmail?: string
+
+  // ディレクター変更
+  priorMainDirector?: string
+  newMainDirector?: string
+  priorSubDirector?: string
+  newSubDirector?: string
+  day50Date?: string             // ディレクター変更日の50日後（自動計算）
+
+  // 組合変更
+  priorKumiaiName?: string
+  newKumiaiName?: string
+
+  // グループ変更
+  priorGroupName?: string
+  newGroupName?: string
+
+  note?: string
+  createdByUid: string
+  createdByName: string
+  createdAt: Timestamp
+  updatedAt: Timestamp
+}
+
+export interface KumiaiTransferForm {
+  requestType: KumiaiTransferType
+  kumiaiName: string
+  memberName: string
+  kana?: string
+  age?: number
+  applyMonth?: string
+  priorOccupation?: string
+  groupNames: string[]
+  mainDirector?: string
+  subDirector?: string
+  referrer?: string
+  newPlan?: string
+  launchDate?: string
+  day100Date?: string
+  jaccsRegistered?: KumiaiTransferProgress
+  selfIntroPosted?: KumiaiTransferProgress
+  profileEdited?: KumiaiTransferProgress
+  invoiceRegistered?: '有' | '無'
+  invoiceNumber?: string
+  billingAddress?: string
+  currentPlan?: string
+  planChangeEmail?: string
+  priorMainDirector?: string
+  newMainDirector?: string
+  priorSubDirector?: string
+  newSubDirector?: string
+  day50Date?: string
+  priorKumiaiName?: string
+  newKumiaiName?: string
+  priorGroupName?: string
+  newGroupName?: string
+  note?: string
+}
