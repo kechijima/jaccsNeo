@@ -6,8 +6,11 @@ import {
   collection, doc, addDoc, updateDoc, deleteDoc, getDocs, query, orderBy,
   serverTimestamp, Timestamp, type DocumentData,
 } from 'firebase/firestore'
-import type { KumiaiTransferRecord, KumiaiTransferForm } from '~/types/tools'
+import { KUMIAI_TRANSFER_TYPE_LABELS, type KumiaiTransferRecord, type KumiaiTransferForm } from '~/types/tools'
+import type { AppUser } from '~/types/user'
 import { useAuthStore } from '~/stores/auth'
+import { useNotifications } from '~/composables/useNotifications'
+import { useUsers } from '~/composables/useUsers'
 
 const toRecord = (id: string, data: DocumentData): KumiaiTransferRecord => ({
   id,
@@ -87,12 +90,29 @@ const buildPayload = (form: KumiaiTransferForm) => ({
 export const useKumiaiTransfers = () => {
   const { $db } = useNuxtApp()
   const authStore = useAuthStore()
+  const { sendNotification } = useNotifications()
+  const { fetchUsers } = useUsers()
 
   const col = () => collection($db, 'kumiaiTransfers')
 
   const fetchAll = async (): Promise<KumiaiTransferRecord[]> => {
     const snap = await getDocs(query(col(), orderBy('createdAt', 'desc')))
     return snap.docs.map(d => toRecord(d.id, d.data()))
+  }
+
+  // 登録されたことを理事会メンバー・システム管理者へ通知する（CSV一括インポート時は対象外。
+  // 過去データ720件分の通知が一斉に飛んでしまうのを避けるため）
+  const notifyReviewers = async (form: KumiaiTransferForm, recordId: string): Promise<void> => {
+    const users = await fetchUsers().catch(() => [] as AppUser[])
+    const currentUid = authStore.user?.uid
+    const reviewers = users.filter(u => (u.role === 'board' || u.role === 'system_admin') && u.uid !== currentUid)
+    await Promise.all(reviewers.map(u => sendNotification(u.uid, {
+      type:      'system',
+      title:     '組合所属変更の登録があります',
+      body:      `${authStore.user?.displayName ?? '登録者'}さんが「${KUMIAI_TRANSFER_TYPE_LABELS[form.requestType]}」（${form.kumiaiName} ${form.memberName}）を登録しました。`,
+      linkUrl:   '/tools/kumiai-transfers',
+      relatedId: recordId,
+    }).catch(() => {})))
   }
 
   const create = async (form: KumiaiTransferForm): Promise<string> => {
@@ -103,6 +123,7 @@ export const useKumiaiTransfers = () => {
       createdAt:     serverTimestamp(),
       updatedAt:     serverTimestamp(),
     })
+    await notifyReviewers(form, ref.id)
     return ref.id
   }
 
