@@ -27,7 +27,7 @@ export const USER_CSV_COLUMNS: UserCsvColumn[] = [
   // バッジごとの個別列（例: 「M100」「M5-3」列にそれぞれTRUE/FALSE）にも対応する。
   // 上の「バッジ」列（読点・カンマ区切りの複数値）と併用・単独どちらでも使える
   ...USER_BADGE_OPTIONS.map(b => ({ header: b.label, key: `badge:${b.value}`, group: 'profile' as const })),
-  { header: '未来設計ID',           key: 'employeeId',          group: 'profile' },
+  { header: '組合員ID',             key: 'employeeId',          group: 'profile' },
   { header: '携帯電話',             key: 'mobile',              group: 'profile' },
   { header: '誕生日',               key: 'birthday',            group: 'profile' },
   { header: '組合加入年月',         key: 'kumiaiJoinDate',      group: 'profile' },

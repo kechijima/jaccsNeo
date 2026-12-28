@@ -155,7 +155,7 @@ const activeTab = ref<typeof tabs[number]['key']>('basic')
             <div><dt class="text-gray-500 text-xs">氏名（よみがな）</dt><dd class="font-medium text-gray-900 mt-0.5">{{ v(`${profile.lastNameKana ?? ''} ${profile.firstNameKana ?? ''}`.trim()) }}</dd></div>
             <div><dt class="text-gray-500 text-xs">携帯電話</dt><dd class="font-medium text-gray-900 mt-0.5">{{ v(profile.mobile) }}</dd></div>
             <div><dt class="text-gray-500 text-xs">連絡用メールアドレス</dt><dd class="font-medium text-gray-900 mt-0.5 break-all">{{ v(profile.contactEmail) }}</dd></div>
-            <div><dt class="text-gray-500 text-xs">未来設計ID</dt><dd class="font-medium text-gray-900 mt-0.5">{{ v(profile.employeeId) }}</dd></div>
+            <div><dt class="text-gray-500 text-xs">組合員ID</dt><dd class="font-medium text-gray-900 mt-0.5">{{ v(profile.employeeId) }}</dd></div>
             <div>
               <dt class="text-gray-500 text-xs">誕生日</dt>
               <dd class="font-medium text-gray-900 mt-0.5">{{ v(profile.birthday) }}</dd>

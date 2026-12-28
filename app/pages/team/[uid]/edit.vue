@@ -321,7 +321,7 @@ const groupLabel = computed(() => groups.value.find(g => g.id === form.groupId)?
             </div>
 
             <div>
-              <label class="block text-xs font-medium text-gray-500 mb-1">未来設計ID</label>
+              <label class="block text-xs font-medium text-gray-500 mb-1">組合員ID</label>
               <input v-model="form.employeeId" type="text" class="input-field text-sm" placeholder="MS-0001" />
             </div>
 
