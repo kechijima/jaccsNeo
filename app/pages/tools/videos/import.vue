@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // 業務ツールアプリ「動画管理」のCSV一括インポート。他のCSVインポート画面
 // （customers/import.vue・admin/users/import.vue）と同じ3〜4ステップ構成だが、
-// ManagedVideoFormの項目数が少なく（タイトル・説明・URL・ジャンル・公開範囲・
-// 最低タイトルの6項目）、外部データ形式との突合も不要なため、フィールド
+// ManagedVideoFormの項目数が少なく（タイトル・説明・URL・動画種別・ジャンル・
+// 公開範囲・最低タイトルの7項目）、外部データ形式との突合も不要なため、フィールド
 // マッピングのステップは設けず「アップロード→プレビュー・検証→実行」の
 // 3ステップとする。列見出しはテンプレートダウンロードで示す固定の日本語見出し
 // を期待する（utils/csv.tsのreadCsvFile/parseCsvをそのまま再利用）
@@ -11,7 +11,8 @@ import { downloadCsv } from '~/utils/csvCustomer'
 import { useVideos } from '~/composables/useVideos'
 import { useVisibilityScope } from '~/composables/useVisibilityScope'
 import { TITLE_OPTIONS } from '~/types/user'
-import type { ManagedVideoForm } from '~/types/tools'
+import { VIDEO_CATEGORY_OPTIONS } from '~/types/tools'
+import type { ManagedVideoForm, VideoCategory } from '~/types/tools'
 
 definePageMeta({ middleware: ['auth', 'admin'] })
 
@@ -23,6 +24,7 @@ const CSV_COLUMNS = [
   { header: 'タイトル',   key: 'title' },
   { header: '説明',       key: 'description' },
   { header: 'URL',        key: 'url' },
+  { header: '動画種別',   key: 'category' },
   { header: 'ジャンル',   key: 'genre' },
   { header: '公開範囲',   key: 'visibleGroupIds' },
   { header: '最低タイトル', key: 'minTitleLevel' },
@@ -34,6 +36,7 @@ const handleDownloadTemplate = () => {
     '"研修動画サンプル"',
     '"新人研修用の動画です"',
     '"https://www.youtube.com/watch?v=xxxxxxxxxxx"',
+    '"勉強会"',
     '"研修"',
     '"Reteraceグループ、生命保険募集人"',
     '"EM2"',
@@ -99,11 +102,21 @@ const previewRows = computed<PreviewRow[]>(() => csvRows.value.map((row) => {
   const title = get('title')
   const url = get('url')
   const description = get('description')
+  const categoryRaw = get('category')
   const genre = get('genre')
   const minTitleLevelRaw = get('minTitleLevel')
   const visibleGroupIdsRaw = get('visibleGroupIds')
 
   const warnings: string[] = []
+
+  let category: VideoCategory | undefined
+  if (categoryRaw) {
+    if ((VIDEO_CATEGORY_OPTIONS as readonly string[]).includes(categoryRaw)) {
+      category = categoryRaw as VideoCategory
+    } else {
+      warnings.push(`動画種別「${categoryRaw}」が見つかりません`)
+    }
+  }
 
   let minTitleLevel: string | undefined
   if (minTitleLevelRaw) {
@@ -130,7 +143,7 @@ const previewRows = computed<PreviewRow[]>(() => csvRows.value.map((row) => {
   else if (!url) error = 'URLが未入力です'
 
   return {
-    form: { title, description: description || undefined, url, genre: genre || undefined, visibleGroupIds, minTitleLevel },
+    form: { title, description: description || undefined, url, category, genre: genre || undefined, visibleGroupIds, minTitleLevel },
     title, url, valid: !error, error, warnings,
   }
 }))
@@ -207,7 +220,7 @@ const handleImport = async () => {
         </button>
       </div>
       <p class="text-sm text-gray-500">
-        列見出しは「タイトル・説明・URL・ジャンル・公開範囲・最低タイトル」です（テンプレート参照）。
+        列見出しは「タイトル・説明・URL・動画種別・ジャンル・公開範囲・最低タイトル」です（テンプレート参照）。
         「公開範囲」はグループ名・専門チーム名を「、」または「,」区切りで指定してください（未指定なら全員に公開）。
       </p>
 

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { useVideos } from '~/composables/useVideos'
 import { useVisibilityScope } from '~/composables/useVisibilityScope'
-import type { ManagedVideo } from '~/types/tools'
+import type { ManagedVideo, VideoCategory } from '~/types/tools'
+import { VIDEO_CATEGORY_OPTIONS } from '~/types/tools'
 import { TITLE_OPTIONS } from '~/types/user'
 
 definePageMeta({ middleware: ['auth'] })
@@ -40,6 +41,18 @@ onMounted(() => {
   if (isSystemAdmin.value) ensureScopeOptionsLoaded()
 })
 
+// ── 絞り込み（動画種別・ワード検索） ──────────────────────────────────
+const filterCategory = ref<VideoCategory | ''>('')
+const searchQuery = ref('')
+const filteredVideos = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase()
+  return videos.value.filter((v) => {
+    if (filterCategory.value && v.category !== filterCategory.value) return false
+    if (q && !v.title.toLowerCase().includes(q) && !(v.description ?? '').toLowerCase().includes(q) && !(v.genre ?? '').toLowerCase().includes(q)) return false
+    return true
+  })
+})
+
 // YouTubeの通常URL・短縮URLを埋め込み用URLに変換する（それ以外はそのままiframeに渡す）
 const toEmbedUrl = (url: string): string => {
   const watchMatch = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([\w-]+)/)
@@ -53,6 +66,7 @@ const editingId = ref('')
 const formTitle = ref('')
 const formDescription = ref('')
 const formUrl = ref('')
+const formCategory = ref<VideoCategory | ''>('')
 const formGenre = ref('')
 const formVisibleGroupIds = ref<string[]>([])
 const formMinTitleLevel = ref('')
@@ -63,6 +77,7 @@ const resetForm = () => {
   formTitle.value = ''
   formDescription.value = ''
   formUrl.value = ''
+  formCategory.value = ''
   formGenre.value = ''
   formVisibleGroupIds.value = []
   formMinTitleLevel.value = ''
@@ -80,6 +95,7 @@ const openEditForm = async (v: ManagedVideo) => {
   formTitle.value = v.title
   formDescription.value = v.description ?? ''
   formUrl.value = v.url
+  formCategory.value = v.category ?? ''
   formGenre.value = v.genre ?? ''
   formVisibleGroupIds.value = [...(v.visibleGroupIds ?? [])]
   formMinTitleLevel.value = v.minTitleLevel ?? ''
@@ -100,6 +116,7 @@ const submitVideo = async () => {
       title: formTitle.value.trim(),
       description: formDescription.value.trim() || undefined,
       url: formUrl.value.trim(),
+      category: formCategory.value || undefined,
       genre: formGenre.value.trim() || undefined,
       visibleGroupIds: formVisibleGroupIds.value,
       minTitleLevel: formMinTitleLevel.value || undefined,
@@ -164,6 +181,13 @@ const removeVideo = async (id: string) => {
         <input v-model="formUrl" type="url" class="input-field" placeholder="https://www.youtube.com/watch?v=..." />
       </div>
       <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">動画種別（任意）</label>
+        <select v-model="formCategory" class="input-field">
+          <option value="">未設定</option>
+          <option v-for="c in VIDEO_CATEGORY_OPTIONS" :key="c" :value="c">{{ c }}</option>
+        </select>
+      </div>
+      <div>
         <label class="block text-sm font-medium text-gray-700 mb-1">動画ジャンル（任意）</label>
         <input v-model="formGenre" type="text" class="input-field" placeholder="例: 研修、商品説明" />
       </div>
@@ -212,6 +236,18 @@ const removeVideo = async (id: string) => {
       </div>
     </div>
 
+    <!-- 絞り込み -->
+    <div v-if="!loading && !loadError && videos.length > 0" class="flex items-center gap-2 flex-wrap">
+      <div class="relative flex-1 min-w-[180px]">
+        <Icon name="heroicons:magnifying-glass" class="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+        <input v-model="searchQuery" type="search" placeholder="タイトル・説明・ジャンルで検索..." class="input-field pl-9 text-sm" />
+      </div>
+      <select v-model="filterCategory" class="input-field w-auto shrink-0 text-sm">
+        <option value="">動画種別: すべて</option>
+        <option v-for="c in VIDEO_CATEGORY_OPTIONS" :key="c" :value="c">{{ c }}</option>
+      </select>
+    </div>
+
     <div v-if="loading" class="card p-12 text-center">
       <Icon name="heroicons:arrow-path" class="h-8 w-8 text-gray-300 mx-auto mb-2 animate-spin" />
       <p class="text-sm text-gray-400">読み込み中...</p>
@@ -226,8 +262,13 @@ const removeVideo = async (id: string) => {
       <p class="text-sm text-gray-400">動画はまだありません</p>
     </div>
 
+    <div v-else-if="filteredVideos.length === 0" class="card p-12 text-center">
+      <Icon name="heroicons:magnifying-glass" class="h-10 w-10 text-gray-200 mx-auto mb-2" />
+      <p class="text-sm text-gray-400">条件に一致する動画が見つかりませんでした</p>
+    </div>
+
     <div v-else class="grid md:grid-cols-2 gap-4">
-      <div v-for="v in videos" :key="v.id" class="card overflow-hidden">
+      <div v-for="v in filteredVideos" :key="v.id" class="card overflow-hidden">
         <div class="aspect-video bg-black">
           <iframe :src="toEmbedUrl(v.url)" class="w-full h-full" allowfullscreen frameborder="0" />
         </div>
@@ -254,7 +295,10 @@ const removeVideo = async (id: string) => {
               </button>
             </div>
           </div>
-          <p v-if="v.genre" class="inline-block mt-1 rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-500">{{ v.genre }}</p>
+          <div class="flex items-center gap-1.5 mt-1">
+            <span v-if="v.category" class="inline-block rounded-full bg-primary-50 px-2 py-0.5 text-xs text-primary-700">{{ v.category }}</span>
+            <span v-if="v.genre" class="inline-block rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-500">{{ v.genre }}</span>
+          </div>
           <p v-if="v.description" class="text-sm text-gray-500 mt-1 whitespace-pre-line">{{ v.description }}</p>
           <p v-if="isSystemAdmin && ((v.visibleGroupIds?.length ?? 0) > 0 || v.minTitleLevel)" class="text-xs text-gray-400 mt-1.5">
             公開範囲:

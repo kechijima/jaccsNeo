@@ -38,11 +38,15 @@ export interface InquiryForm {
 // ===================================================
 // 業務ツールアプリ: 動画配信
 // ===================================================
+export type VideoCategory = 'サミット' | '勉強会'
+export const VIDEO_CATEGORY_OPTIONS: VideoCategory[] = ['サミット', '勉強会']
+
 export interface ManagedVideo {
   id: string
   title: string
   description?: string
   url: string   // YouTube等の視聴URL（そのままiframe埋め込みで再生する）
+  category?: VideoCategory
   genre?: string
   // 公開範囲。未設定・空配列の場合は制限なし（全員に公開）。通常グループはGroupIdを、
   // 専門チームは`team:<specialTeamId>`形式の文字列を格納し、同じ配列内で区別する
@@ -58,6 +62,7 @@ export interface ManagedVideoForm {
   title: string
   description?: string
   url: string
+  category?: VideoCategory
   genre?: string
   visibleGroupIds?: string[]
   minTitleLevel?: string
