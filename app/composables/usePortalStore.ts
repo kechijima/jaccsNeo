@@ -284,7 +284,11 @@ export const usePortalStore = () => {
       if (postId) await spacesApi.linkPostToEvent(spaceId, postId, eventId)
     }
 
-    await fetchPostsForSpace(spaceId, true)
+    // 投稿直後の一覧再取得でも、通常の一覧表示と同様にコメント本文は取得しない
+    // （展開時にensureCommentsLoaded()で取得する）。ここをtrueのままにすると
+    // 投稿のたびにページ内の投稿（最大10件）分のコメントを毎回取得し直してしまい、
+    // 投稿完了までの体感時間が大きく伸びていた
+    await fetchPostsForSpace(spaceId, true, false)
     return postId
   }
 
