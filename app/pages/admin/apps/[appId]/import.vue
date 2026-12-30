@@ -265,17 +265,22 @@ interface PreviewRow {
 const splitMultiValue = (raw: string): string[] =>
   raw.split(/[、,]/).map(s => s.trim()).filter(Boolean)
 
+// 姓名の間の空白（半角／全角／連続スペース）の有無や違いだけで不一致になるケースが
+// あったため、比較前に空白文字をすべて除去する（「山田 太郎」「山田　太郎」「山田太郎」
+// をすべて同一人物として扱う）
+const normalizeCustomerName = (name: string): string => name.replace(/[\s\u3000]/g, '')
+
 const previewRows = computed<PreviewRow[]>(() => {
   const nameCol = Object.entries(mapping.value).find(([, target]) => target === CUSTOMER_NAME_TARGET)?.[0]
   const fieldsById = new Map((app.value?.fields ?? []).map(f => [f.id, f]))
   // 顧客名のマッチングをCSV行ごとにcustomers.value.find()（線形探索）で行うと、
   // 行数×顧客数の掛け算で非常に重くなる（例: 1000行×5000顧客=500万回の文字列比較）。
   // Mapを一度だけ構築し、各行はO(1)で引けるようにする
-  const customerByName = new Map(customers.value.map(c => [c.name.trim(), c]))
+  const customerByName = new Map(customers.value.map(c => [normalizeCustomerName(c.name), c]))
 
   return csvRows.value.map((row) => {
     const customerName = nameCol ? (row[nameCol] ?? '').trim() : ''
-    const matched = customerName ? customerByName.get(customerName) : undefined
+    const matched = customerName ? customerByName.get(normalizeCustomerName(customerName)) : undefined
 
     const formFields: Partial<ServiceCaseForm> = {}
     const customFields: Record<string, string | string[]> = {}
