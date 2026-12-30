@@ -24,11 +24,43 @@ const videos = ref<ManagedVideo[]>([])
 // 再生できることを確認済みのため、フォールバックリンクはvimeo.com/{id}へ変換せず、
 // 保存されているURLをそのまま新しいタブで開くようにする
 const vimeoId = (url: string): string | null => url.match(/vimeo\.com\/(?:video\/)?(\d+)/)?.[1] ?? null
+const youtubeId = (url: string): string | null =>
+  url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/)([\w-]+)/)?.[1] ?? null
+
+// ── サムネイル表示・クリックで再生 ──────────────────────────────────────
+// 一覧の動画を全件iframe埋め込みのままにすると、件数が増えるほど画面が重くなるため、
+// 既定では軽量なサムネイル画像のみを表示し、クリックしたものだけiframeで再生する
+const playingIds = ref<Set<string>>(new Set())
+const startPlaying = (id: string) => { playingIds.value = new Set(playingIds.value).add(id) }
+
+// Vimeoはサムネイル画像のURLを動画IDから直接組み立てられないため、公開oEmbed API
+// （APIキー不要）から取得する。YouTubeはURLパターンが決まっているため即座に組み立てられる
+const vimeoThumbnails = ref<Record<string, string>>({})
+const loadVimeoThumbnail = async (v: ManagedVideo) => {
+  const id = vimeoId(v.url)
+  if (!id || vimeoThumbnails.value[v.id]) return
+  try {
+    const res = await fetch(`https://vimeo.com/api/oembed.json?url=${encodeURIComponent(v.url)}`)
+    if (!res.ok) return
+    const data = await res.json()
+    if (data.thumbnail_url) vimeoThumbnails.value = { ...vimeoThumbnails.value, [v.id]: data.thumbnail_url }
+  } catch {
+    // 取得失敗時はプレースホルダー表示にフォールバックする
+  }
+}
+
+const thumbnailUrl = (v: ManagedVideo): string | null => {
+  const yid = youtubeId(v.url)
+  if (yid) return `https://img.youtube.com/vi/${yid}/hqdefault.jpg`
+  return vimeoThumbnails.value[v.id] ?? null
+}
 
 const load = async () => {
   loading.value = true
   try {
     videos.value = await fetchVideos()
+    // サムネイル取得（Vimeoのみ、oEmbed経由）は画面表示をブロックしない
+    videos.value.filter(v => vimeoId(v.url)).forEach(loadVimeoThumbnail)
   } catch (e: any) {
     loadError.value = e.message ?? '動画の取得に失敗しました'
   } finally {
@@ -269,13 +301,24 @@ const removeVideo = async (id: string) => {
 
     <div v-else class="grid md:grid-cols-2 gap-4">
       <div v-for="v in filteredVideos" :key="v.id" class="card overflow-hidden">
-        <div class="aspect-video bg-black">
-          <iframe :src="toEmbedUrl(v.url)" class="w-full h-full" allowfullscreen frameborder="0" />
+        <div class="aspect-video bg-black relative">
+          <iframe v-if="playingIds.has(v.id)" :src="toEmbedUrl(v.url)" class="w-full h-full" allowfullscreen frameborder="0" />
+          <button v-else type="button" class="group block w-full h-full" @click="startPlaying(v.id)">
+            <img v-if="thumbnailUrl(v)" :src="thumbnailUrl(v)!" :alt="v.title" class="w-full h-full object-cover" loading="lazy" />
+            <div v-else class="w-full h-full flex items-center justify-center bg-gray-800">
+              <Icon name="heroicons:play-circle" class="h-10 w-10 text-gray-500" />
+            </div>
+            <div class="absolute inset-0 flex items-center justify-center bg-black/10 group-hover:bg-black/30 transition">
+              <span class="flex h-12 w-12 items-center justify-center rounded-full bg-white/90 shadow-lg">
+                <Icon name="heroicons:play-solid" class="h-5 w-5 text-primary-600 ml-0.5" />
+              </span>
+            </div>
+          </button>
         </div>
         <!-- 上のiframe埋め込みが失敗する動画でも、保存されているプレーヤーURL自体を
              ブラウザで直接開けば再生できることがあるため、代替手段として併記する -->
         <a
-          v-if="vimeoId(v.url)"
+          v-if="playingIds.has(v.id) && vimeoId(v.url)"
           :href="v.url"
           target="_blank"
           rel="noopener"
