@@ -10,23 +10,26 @@ const currentMonth = new Date().toLocaleDateString('ja-JP', { year: 'numeric', m
 
 const { loading: statsLoading, groupStats, serviceRanking, fpRanking, monthlyTrend, load: loadTeamStats, myStats, myStatsLoading, loadMyStats } = useTeamStats()
 
-// 以前はここでエラーが起きると、トップレベルawaitのため画面全体が真っ白のまま
-// 何も表示されなくなっていた（原因が分かりにくかった）。取得に失敗した場合は
-// エラーメッセージを表示するようにする
+// トップレベルawaitにすると取得が終わるまでページ全体の描画がブロックされ、
+// 読み込み中であることが画面上に一切表示されない（＝体感的に固まって見える）ため、
+// awaitせずに呼び出し、読み込み中はstatsLoading/myStatsLoadingを見てスピナーを表示する
 const loadError = ref('')
-try {
-  if (canViewGlobalDashboard.value) {
-    await loadTeamStats()
-  } else {
-    await loadMyStats()
+const runLoad = async () => {
+  try {
+    if (canViewGlobalDashboard.value) {
+      await loadTeamStats()
+    } else {
+      await loadMyStats()
+    }
+  } catch (e) {
+    console.error('チーム統計の取得に失敗しました', e)
+    const msg = e instanceof Error ? e.message : String(e)
+    loadError.value = /requires an? .*index/i.test(msg)
+      ? '集計に必要なデータベースの設定（インデックス）がまだ反映されていない可能性があります。時間をおいて再度お試しください。'
+      : `データの取得に失敗しました。時間をおいて再度お試しください。（詳細: ${msg}）`
   }
-} catch (e) {
-  console.error('チーム統計の取得に失敗しました', e)
-  const msg = e instanceof Error ? e.message : String(e)
-  loadError.value = /requires an? .*index/i.test(msg)
-    ? '集計に必要なデータベースの設定（インデックス）がまだ反映されていない可能性があります。時間をおいて再度お試しください。'
-    : `データの取得に失敗しました。時間をおいて再度お試しください。（詳細: ${msg}）`
 }
+runLoad()
 
 const fpRankingWithBadge = computed(() =>
   fpRanking.value.map((fp, i) => ({
@@ -85,6 +88,12 @@ const maxTotal = computed(() => Math.max(1, ...monthlyTrend.value.map(m => m.tot
     <div v-if="loadError" class="card p-12 text-center">
       <Icon name="heroicons:exclamation-triangle" class="h-10 w-10 text-amber-300 mx-auto mb-3" />
       <p class="text-sm text-gray-500">{{ loadError }}</p>
+    </div>
+
+    <!-- 読み込み中 -->
+    <div v-else-if="canViewGlobalDashboard ? statsLoading : myStatsLoading" class="card p-12 text-center">
+      <Icon name="heroicons:arrow-path" class="h-8 w-8 text-gray-300 mx-auto mb-2 animate-spin" />
+      <p class="text-sm text-gray-400">読み込み中...</p>
     </div>
 
     <!-- 全体ダッシュボード -->
