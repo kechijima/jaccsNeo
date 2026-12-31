@@ -19,7 +19,7 @@ const { fetchUser, updateUser, updateUserProfile, fetchUsers, deleteAuthUser, up
 const { fetchGroups } = useGroups()
 const { fetchAll: fetchSpecialTeams } = useSpecialTeams()
 const { sendPasswordReset } = useAuth()
-const { upsertDirectorAssignment } = useDirectorIndex()
+const { upsertDirectorAssignment, removeMemberFromIndex } = useDirectorIndex()
 const { uploadImage } = useStorage()
 const authStore = useAuthStore()
 
@@ -216,6 +216,9 @@ const handleWithdraw = async () => {
     await updateUser(uid.value, { isWithdrawn: true })
     form.value.isWithdrawn = true
     form.value.isActive = false
+    // 脱退申請の承認（requests/approve.vue）と同様、ディレクター逆引きの
+    // 担当メンバー一覧からも即座に除外する
+    await removeMemberFromIndex(uid.value, displayName.value).catch(() => {})
     useOperationLog().log('user_withdraw', displayName.value).catch(() => {})
   } catch (e: any) {
     error.value = e.message ?? '脱退処理に失敗しました'

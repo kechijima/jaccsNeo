@@ -23,7 +23,12 @@ const {
   directorNames, loading: lookupLoading, fetchAll: fetchDirectorIndex, searchByDirector,
 } = useDirectorIndex()
 const lookupQuery = ref('')
-const lookupOptions = computed(() => directorNames.value.map(n => ({ id: n, label: n })))
+// directorIndex側のデータ反映（脱退時のクリーンアップ）が遅れている場合に備え、
+// 検索候補は常に現在のusersコレクションの脱退状況で絞り込む
+const withdrawnDirectorNames = computed(() => new Set(allUsersRef.value.filter(u => u.isWithdrawn).map(u => u.displayName)))
+const lookupOptions = computed(() =>
+  directorNames.value.filter(n => !withdrawnDirectorNames.value.has(n)).map(n => ({ id: n, label: n })),
+)
 const lookupResults = computed(() => searchByDirector(lookupQuery.value))
 
 // 逆引きの元データ（memberNames）には法人名も混在しているため、表示時のみ除外する
@@ -194,7 +199,7 @@ onMounted(async () => {
         label: '未所属',
         color: 'bg-gray-400',
         bgColor: 'bg-gray-100 text-gray-600',
-        kumiais: [{ name: '未所属', members: ungrouped.map(toMemberRow) }],
+        kumiais: [{ name: '未所属', members: ungrouped.map(u => toMemberRow(u)) }],
       })
     }
 
