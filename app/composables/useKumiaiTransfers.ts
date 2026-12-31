@@ -100,7 +100,7 @@ export const useKumiaiTransfers = () => {
   const col = () => collection($db, 'kumiaiTransfers')
 
   const fetchAll = async (): Promise<KumiaiTransferRecord[]> => {
-    const snap = await getDocs(query(col(), orderBy('createdAt', 'desc')))
+    const snap = await getDocs(query(col(), orderBy('updatedAt', 'desc')))
     return snap.docs.map(d => toRecord(d.id, d.data()))
   }
 
