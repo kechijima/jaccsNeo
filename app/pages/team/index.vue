@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useTeamStats } from '~/composables/useTeamStats'
-import type { FpRankingRow } from '~/composables/useTeamStats'
+import type { FpRankingRow, GroupMemberStat } from '~/composables/useTeamStats'
 
 definePageMeta({ middleware: ['auth'] })
 
@@ -43,6 +43,15 @@ const expandedGroups = ref<Record<string, boolean>>({})
 const toggleGroupMembers = (gid: string) => {
   expandedGroups.value[gid] = !expandedGroups.value[gid]
 }
+
+// メンバー内訳を指標ごとに「件数の多い順」で並び替える。地方紹介数は今月
+// 登録がなかった人まで表示すると埋もれてしまうため、1件以上の人だけを表示する
+const byNewPersonalData = (members: GroupMemberStat[]) =>
+  [...members].sort((a, b) => b.newPersonalData - a.newPersonalData)
+const byReferralCount = (members: GroupMemberStat[]) =>
+  members.filter(m => m.referralCount > 0).sort((a, b) => b.referralCount - a.referralCount)
+const byActivityReports = (members: GroupMemberStat[]) =>
+  [...members].sort((a, b) => b.activityReports - a.activityReports)
 
 // 個人KPI（一般FP。当月の実績をFirestoreの実データから集計したもの）
 const myKpis = computed(() => [
@@ -124,18 +133,58 @@ const maxTotal = computed(() => Math.max(1, ...monthlyTrend.value.map(m => m.tot
             />
           </button>
 
-          <div v-if="expandedGroups[g.id]" class="mt-2 space-y-1.5">
+          <div v-if="expandedGroups[g.id]" class="mt-2 space-y-4">
             <p v-if="g.members.length === 0" class="text-xs text-gray-400 text-center py-2">メンバーがいません</p>
-            <div
-              v-for="m in g.members"
-              :key="m.uid"
-              class="flex items-center justify-between text-xs rounded-lg px-2 py-1.5 bg-gray-50"
-            >
-              <span class="font-medium text-gray-700 truncate">{{ m.name }}</span>
-              <span class="text-gray-500 shrink-0 ml-2">
-                新規{{ m.newPersonalData }}・地方紹介{{ m.referralCount }}・活動{{ m.activityReports }}
-              </span>
-            </div>
+
+            <template v-else>
+              <!-- 顧客情報の登録数 -->
+              <div>
+                <p class="text-[11px] font-semibold text-gray-400 mb-1.5">顧客情報の登録数（当月）</p>
+                <div class="space-y-1">
+                  <div
+                    v-for="m in byNewPersonalData(g.members)"
+                    :key="m.uid"
+                    class="flex items-center justify-between text-xs rounded-lg px-2 py-1.5 bg-gray-50"
+                  >
+                    <span class="font-medium text-gray-700 truncate">{{ m.name }}</span>
+                    <span class="text-gray-500 shrink-0 ml-2">{{ m.newPersonalData }}件</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 地方紹介数（1件以上のみ表示） -->
+              <div>
+                <p class="text-[11px] font-semibold text-gray-400 mb-1.5">地方紹介数（当月）</p>
+                <div v-if="byReferralCount(g.members).length === 0" class="text-xs text-gray-400 text-center py-2">
+                  今月の登録はありません
+                </div>
+                <div v-else class="space-y-1">
+                  <div
+                    v-for="m in byReferralCount(g.members)"
+                    :key="m.uid"
+                    class="flex items-center justify-between text-xs rounded-lg px-2 py-1.5 bg-gray-50"
+                  >
+                    <span class="font-medium text-gray-700 truncate">{{ m.name }}</span>
+                    <span class="text-gray-500 shrink-0 ml-2">{{ m.referralCount }}件</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 活動報告投稿数 -->
+              <div>
+                <p class="text-[11px] font-semibold text-gray-400 mb-1.5">活動報告投稿数（当月）</p>
+                <div class="space-y-1">
+                  <div
+                    v-for="m in byActivityReports(g.members)"
+                    :key="m.uid"
+                    class="flex items-center justify-between text-xs rounded-lg px-2 py-1.5 bg-gray-50"
+                  >
+                    <span class="font-medium text-gray-700 truncate">{{ m.name }}</span>
+                    <span class="text-gray-500 shrink-0 ml-2">{{ m.activityReports }}件</span>
+                  </div>
+                </div>
+              </div>
+            </template>
           </div>
         </div>
       </div>
