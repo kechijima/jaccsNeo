@@ -141,6 +141,8 @@ export const useLifeInsuranceCases = () => {
   }
 
   // ===== 全件削除（アプリ管理の危険な操作用） =====
+  // 削除対象はlifeInsuranceCasesのみ。顧客マスタ（customers/{customerId}）自体は
+  // 一切削除しない
   const deleteAll = async (): Promise<number> => {
     const snap = await getDocs(collection($db, COLLECTION))
     const refs = snap.docs.map(d => d.ref)

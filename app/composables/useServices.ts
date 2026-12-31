@@ -306,6 +306,8 @@ export const useServices = () => {
   }
 
   // ===== 指定サービスタイプの案件を全件削除（アプリ管理の危険な操作用） =====
+  // 削除対象はこのアプリ（serviceType）の案件データのみ。顧客マスタ
+  // （customers/{customerId}）自体は一切削除しない
   const deleteAllCasesForType = async (serviceType: ServiceType): Promise<number> => {
     const snap = await getDocs(query(collectionGroup($db, 'cases'), where('serviceType', '==', serviceType)))
     const refs = snap.docs.map(d => d.ref)
