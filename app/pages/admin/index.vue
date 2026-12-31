@@ -62,13 +62,6 @@ const adminMenus = [
   // 「生命保険データ投入」「スペースデータ投入」「ディレクター検索インデックス投入」は
   // 開発・初期データ投入用のメニューのため、運用開始に伴いメニューから非表示にした
   // （画面自体は削除していないため、必要時はURLを直接指定すればアクセス可能）
-  {
-    to: '/admin/seed-director-index',
-    icon: 'heroicons:magnifying-glass',
-    label: 'ディレクター検索インデックス投入（一時表示）',
-    description: '脱退済みメンバーのクリーンアップ等のメンテナンス操作用。恒久的なメニューではありません',
-    color: 'text-amber-600 bg-amber-50',
-  },
 ]
 
 const { fetchUsers } = useUsers()
