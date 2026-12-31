@@ -11,8 +11,9 @@ definePageMeta({ middleware: ['auth'] })
 
 const route = useRoute()
 const spaceId = computed(() => route.params.spaceId as string)
-const { fetchSpace, updateSpace, fetchPost, createPost, updatePost, pinPost } = useSpaces()
+const { fetchSpace, updateSpace, fetchPost, createPost, updatePost, pinPost, deleteAllPostsInSpace } = useSpaces()
 const { uploadImage } = useStorage()
+const { isSystemAdmin } = usePermission()
 const { ensureLoaded: ensureGroupLabelsLoaded } = useGroupLabels()
 const { fetchEvents } = useEvents()
 
@@ -189,6 +190,33 @@ onMounted(async () => {
     loading.value = false
   }
 })
+
+// ── 危険な操作: スペース内の投稿をすべて削除（システム管理者のみ） ──────
+// 活動報告スペースの内容をリセットしたい場合等に使用する。誤操作防止のため、
+// スペース名を入力させてから実行する（投稿本文・コメント・リアクションは
+// 削除後は復元できない）
+const showDeleteAllConfirm = ref(false)
+const deleteAllConfirmText = ref('')
+const deletingAll = ref(false)
+const deleteAllError = ref('')
+const deleteAllDone = ref(false)
+const deletedPostCount = ref(0)
+
+const handleDeleteAllPosts = async () => {
+  if (deleteAllConfirmText.value !== form.value.name || deletingAll.value) return
+  deletingAll.value = true
+  deleteAllError.value = ''
+  try {
+    deletedPostCount.value = await deleteAllPostsInSpace(spaceId.value)
+    deleteAllDone.value = true
+    showDeleteAllConfirm.value = false
+    deleteAllConfirmText.value = ''
+  } catch (e: any) {
+    deleteAllError.value = e.message ?? '投稿の削除に失敗しました'
+  } finally {
+    deletingAll.value = false
+  }
+}
 
 const handleSave = async () => {
   saving.value = true
@@ -439,6 +467,54 @@ const handleSave = async () => {
             <Icon v-if="thumbnailSaving" name="heroicons:arrow-path" class="h-4 w-4 animate-spin mr-1" />
             サムネイルを保存する
           </button>
+        </div>
+      </div>
+
+      <!-- 危険な操作（システム管理者のみ） -->
+      <div v-if="isSystemAdmin" class="card p-6 space-y-4 border border-red-200">
+        <div>
+          <h2 class="font-semibold text-red-700">危険な操作</h2>
+          <p class="text-xs text-gray-400 mt-0.5">このスペースの投稿をすべて削除します（スペース自体は残ります）。コメント・リアクションも含めて元に戻せません。</p>
+        </div>
+
+        <div v-if="deleteAllDone" class="flex items-center gap-2 bg-green-50 border border-green-200 rounded-lg px-4 py-3 text-sm text-green-700">
+          <Icon name="heroicons:check-circle" class="h-4 w-4 shrink-0" />
+          {{ deletedPostCount }}件の投稿を削除しました
+        </div>
+        <div v-if="deleteAllError" class="flex items-center gap-2 bg-red-50 border border-red-200 rounded-lg px-4 py-3 text-sm text-red-700">
+          <Icon name="heroicons:exclamation-circle" class="h-4 w-4 shrink-0" />
+          {{ deleteAllError }}
+        </div>
+
+        <button
+          v-if="!showDeleteAllConfirm"
+          type="button"
+          class="rounded-lg border border-red-300 px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-50 transition"
+          @click="showDeleteAllConfirm = true; deleteAllDone = false"
+        >
+          <Icon name="heroicons:trash" class="h-4 w-4 inline mr-1" />
+          すべての投稿を削除する
+        </button>
+
+        <div v-else class="space-y-3 rounded-lg bg-red-50 border border-red-200 p-4">
+          <p class="text-sm text-red-700">
+            本当に削除しますか？この操作は取り消せません。確認のため、スペース名「<strong>{{ form.name }}</strong>」を入力してください。
+          </p>
+          <input v-model="deleteAllConfirmText" type="text" class="input-field" :placeholder="form.name" />
+          <div class="flex justify-end gap-2">
+            <button type="button" class="btn-secondary text-sm" :disabled="deletingAll" @click="showDeleteAllConfirm = false; deleteAllConfirmText = ''">
+              キャンセル
+            </button>
+            <button
+              type="button"
+              class="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 transition disabled:opacity-50"
+              :disabled="deleteAllConfirmText !== form.name || deletingAll"
+              @click="handleDeleteAllPosts"
+            >
+              <Icon v-if="deletingAll" name="heroicons:arrow-path" class="h-4 w-4 animate-spin mr-1 inline" />
+              {{ deletingAll ? '削除中...' : '完全に削除する' }}
+            </button>
+          </div>
         </div>
       </div>
     </template>

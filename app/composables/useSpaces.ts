@@ -278,6 +278,37 @@ export const useSpaces = () => {
     }
   }
 
+  // ===== スペース内の投稿をすべて削除（システム管理者のみ。活動報告スペースの
+  // 内容をリセットしたい場合等に使用する。投稿本体だけでなく、コメント・リアクション
+  // のサブコレクションも残したままだと孤立データになるため、合わせて削除する。
+  // Firestoreの1バッチあたり上限（500件）を考慮し、400件ずつに分けてコミットする） =====
+  const deleteAllPostsInSpace = async (spaceId: string): Promise<number> => {
+    const snap = await getDocs(postsCol(spaceId))
+    const postIds = snap.docs.map(d => d.id)
+
+    const deleteSubcollection = async (postId: string, sub: string) => {
+      const subSnap = await getDocs(collection($db, 'spaces', spaceId, 'posts', postId, sub))
+      return subSnap.docs.map(d => d.ref)
+    }
+
+    const refsToDelete: ReturnType<typeof doc>[] = []
+    for (const postId of postIds) {
+      refsToDelete.push(...(await deleteSubcollection(postId, 'comments')))
+      refsToDelete.push(...(await deleteSubcollection(postId, 'reactions')))
+      refsToDelete.push(doc($db, 'spaces', spaceId, 'posts', postId))
+    }
+
+    const CHUNK = 400
+    for (let i = 0; i < refsToDelete.length; i += CHUNK) {
+      const batch = writeBatch($db)
+      refsToDelete.slice(i, i + CHUNK).forEach(ref => batch.delete(ref))
+      await batch.commit()
+    }
+
+    await updateDoc(doc($db, 'spaces', spaceId), { postCount: 0 })
+    return postIds.length
+  }
+
   // ===== 投稿数の自己修復 =====
   // postCount導入前に作成されたスペースはこのフィールドを持たないため、
   // サーバー側の集計クエリ（ドキュメント本体は取得しない、軽量な件数取得）で
@@ -432,6 +463,7 @@ export const useSpaces = () => {
     linkPostToEvent,
     updatePost,
     deletePost,
+    deleteAllPostsInSpace,
     syncPostCount,
     pinPost,
     toggleReaction,
