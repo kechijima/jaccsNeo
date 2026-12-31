@@ -171,7 +171,7 @@ const matchCondition = (c: Customer, cond: ConditionRow): boolean => {
 // ── 検索・区分フィルタ ──────────────────────────────────────────────────
 const searchQuery = ref('')
 const filterType  = ref<'all' | 'individual' | 'corporate'>('all')
-const sortBy = ref<'updatedAt' | 'reminder'>('updatedAt')
+const sortBy = ref<'createdAt' | 'reminder'>('createdAt')
 
 // リマインダー日時（"YYYY-MM-DDTHH:mm"形式やCSV由来の自由記述文字列）をDateへ変換
 const parseReminderDate = (s?: string) => {
@@ -438,7 +438,7 @@ const statusColor = (s: string) => {
         >{{ btn.label }}</button>
         <!-- 並び替え -->
         <select v-model="sortBy" class="input-field text-sm py-1.5 w-auto">
-          <option value="updatedAt">更新日順</option>
+          <option value="createdAt">登録日順</option>
           <option value="reminder">リマインダー順</option>
         </select>
         <!-- 詳細条件トグル -->

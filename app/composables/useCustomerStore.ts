@@ -38,11 +38,12 @@ export const useCustomerStore = () => {
   const loaded    = useState<boolean>('customers:loaded', () => false)
 
   // ===== 一覧取得（初回のみ。以後はキャッシュを使う） =====
+  // 登録日（createdAt）の降順をデフォルトの並び順とする
   const ensureLoaded = async (force = false) => {
     if (loaded.value && !force) return
     loading.value = true
     try {
-      const snap = await getDocs(query(customersCol(), orderBy('updatedAt', 'desc')))
+      const snap = await getDocs(query(customersCol(), orderBy('createdAt', 'desc')))
       customers.value = snap.docs.map(d => toCustomer(d.id, d.data()))
       loaded.value = true
     } finally {
@@ -62,7 +63,7 @@ export const useCustomerStore = () => {
   const fetchCustomersPage = async (
     cursor?: QueryDocumentSnapshot,
   ): Promise<{ customers: Customer[]; lastDoc: QueryDocumentSnapshot | null; hasMore: boolean }> => {
-    const constraints = [orderBy('updatedAt', 'desc'), limit(CUSTOMERS_PAGE_SIZE)]
+    const constraints = [orderBy('createdAt', 'desc'), limit(CUSTOMERS_PAGE_SIZE)]
     if (cursor) constraints.push(startAfter(cursor))
     const snap = await getDocs(query(customersCol(), ...constraints))
     return {
@@ -112,7 +113,10 @@ export const useCustomerStore = () => {
     for (const snap of snaps) {
       for (const d of snap.docs) if (!map.has(d.id)) map.set(d.id, toCustomer(d.id, d.data()))
     }
-    return [...map.values()]
+    // in演算子は複数クエリの結果をマージするためorderByを併用できない（マージ後の順序が
+    // 保証されない）。登録日（createdAt）の降順をデフォルトの並び順とするため、
+    // マージ後にクライアント側で並び替える
+    return [...map.values()].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
   }
 
   // fetchScopedCustomersの単一ユーザー版（自分一人分だけを取得したい場合のショートハンド）
