@@ -109,6 +109,10 @@ const openDetail = (u: any) => { selectedUser.value = u }
         <p class="text-sm text-gray-500 mt-0.5">{{ users.length }}名表示中（全{{ activeUserCount }}名）</p>
       </div>
       <div class="flex items-center gap-2">
+        <NuxtLink to="/admin/assign-employee-ids" class="btn-secondary text-sm flex items-center gap-1.5">
+          <Icon name="heroicons:identification" class="h-4 w-4" />
+          組合員ID一括割当
+        </NuxtLink>
         <NuxtLink to="/admin/users/import" class="btn-secondary text-sm flex items-center gap-1.5">
           <Icon name="heroicons:arrow-up-tray" class="h-4 w-4" />
           CSVインポート

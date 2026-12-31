@@ -37,6 +37,20 @@ const AUTH_ERROR_MESSAGES = {
   'auth/invalid-password': 'パスワードは6文字以上で指定してください',
 }
 
+// 組合員ID（employeeId、"M"+4桁連番）は既存ユーザーの最大値+1を新規作成時に
+// 自動で割り当てる。CSV一括インポート等で明示的な値が指定された場合は、
+// createAuthUser後のupdateUserProfile呼び出し側で上書きされる
+const getNextEmployeeId = async () => {
+  const snap = await db.collection('users').select('employeeId').get()
+  let max = 0
+  snap.forEach((doc) => {
+    const id = doc.get('employeeId')
+    const m = typeof id === 'string' && id.match(/^M(\d+)$/)
+    if (m) max = Math.max(max, parseInt(m[1], 10))
+  })
+  return `M${String(max + 1).padStart(4, '0')}`
+}
+
 // 管理者がFirebase AuthユーザーとFirestoreプロフィールを同時に作成する。
 // クライアントSDKのcreateUserWithEmailAndPasswordは呼び出した本人のセッションを
 // 新規ユーザーに置き換えてしまう（＝管理者自身がログアウトされる）ため、
@@ -69,6 +83,7 @@ exports.createAuthUser = onCall({ cors: true }, async (request) => {
   }
 
   try {
+    const employeeId = isBootstrap ? null : await getNextEmployeeId()
     await db.doc(`users/${userRecord.uid}`).set({
       email,
       displayName,
@@ -77,6 +92,7 @@ exports.createAuthUser = onCall({ cors: true }, async (request) => {
       groupId: groupId ?? null,
       kumiaiId: kumiaiId ?? null,
       position: position ?? null,
+      employeeId,
       isActive: true,
       createdBy: request.auth ? request.auth.uid : 'bootstrap',
       updatedBy: request.auth ? request.auth.uid : 'bootstrap',
