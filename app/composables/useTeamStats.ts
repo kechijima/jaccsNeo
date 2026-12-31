@@ -4,6 +4,7 @@ import { usePortalStore } from '~/composables/usePortalStore'
 import { useServices } from '~/composables/useServices'
 import { useLifeInsuranceCases } from '~/composables/useLifeInsuranceCases'
 import { useReferrals } from '~/composables/useReferrals'
+import type { Referral } from '~/types/referral'
 import { useGroups } from '~/composables/useGroups'
 import { useGroupLabels } from '~/composables/useGroupLabels'
 import { useAuthStore } from '~/stores/auth'
@@ -29,13 +30,25 @@ const CONTRACT_RE = /成約|○|済/
 const NOT_CONTRACT_RE = /未成約|不成立|見送/
 const isContracted = (status: string) => CONTRACT_RE.test(status) && !NOT_CONTRACT_RE.test(status)
 
+// グループ内メンバー1人分の当月実績（「誰が何件なのか」の内訳表示用）
+export interface GroupMemberStat {
+  uid: string
+  name: string
+  newPersonalData: number
+  referralCount: number
+  activityReports: number
+}
+
 export interface GroupStat {
   id: GroupId
   label: string
   color: string
   memberCount: number
-  newPersonalData: number
-  activityReports: number
+  totalCustomers: number     // 担当顧客情報数（全期間・担当FP基準）
+  newPersonalData: number    // 当月の新規登録数（登録した人＝createdBy基準）
+  referralCount: number      // 当月の紹介数（登録した人＝createdBy基準）
+  activityReports: number    // 当月の活動報告数
+  members: GroupMemberStat[]
 }
 
 export interface ServiceStat {
@@ -69,11 +82,11 @@ export interface MyStats {
 
 export const useTeamStats = () => {
   const { fetchUsers } = useUsers()
-  const { fetchCustomersCreatedSince } = useCustomerStore()
+  const { fetchCustomersCreatedSince, ensureLoaded: ensureCustomersLoaded, customers: allCustomers } = useCustomerStore()
   const portalStore = usePortalStore()
   const { fetchCaseCountsByType, fetchContractedCountsByTypeThisMonth, fetchContractedCountForAssigneeThisMonth } = useServices()
   const { cases: liCases, fetchAll: fetchLiCases } = useLifeInsuranceCases()
-  const { fetchReferralsByUser } = useReferrals()
+  const { fetchReferralsByUser, fetchReferralsCreatedSince } = useReferrals()
   const { fetchGroups } = useGroups()
   const { getGroupColor, ensureLoaded: ensureGroupLabelsLoaded } = useGroupLabels()
   const authStore = useAuthStore()
@@ -105,7 +118,7 @@ export const useTeamStats = () => {
     if (loaded.value && !force) return
     loading.value = true
     try {
-      const [allGroups, , , , customers, caseCounts, contractedCounts] = await Promise.all([
+      const [allGroups, , , , customers, caseCounts, contractedCounts, , referralsThisMonth] = await Promise.all([
         fetchGroups(),
         fetchLiCases(),
         portalStore.fetchAllPosts(),
@@ -113,17 +126,20 @@ export const useTeamStats = () => {
         fetchCustomersCreatedSince(sixMonthsAgoStart()),
         fetchCaseCountsByType(),
         fetchContractedCountsByTypeThisMonth(monthStart()),
+        ensureCustomersLoaded(),
+        fetchReferralsCreatedSince(monthStart()),
       ])
       users.value = await fetchUsers()
 
       const byName = new Map(users.value.map(u => [u.displayName, u]))
       const groupLabelById = new Map(allGroups.map(g => [g.id, g.name]))
 
-      // ── グループ別: 人数・当月新規パーソナルデータ・当月活動報告件数 ──
+      // ── グループ別: 人数・担当顧客情報数・当月新規登録数・当月紹介数・当月活動報告件数 ──
       const groupIds: GroupId[] = allGroups.map(g => g.id)
-      // 脱退済みの組合員は集計の対象外とする（人数・新規パーソナルデータ・推移グラフ共通）。
-      // 顧客の担当FPは原則assignedFpId（uid）で突合し、同姓同名ユーザーによる誤集計を防ぐ。
-      // assignedFpIdが無い過去データ（CSV取込分等）のみ、従来通りassignedFpName（氏名）で突合する
+      // 脱退済みの組合員は集計の対象外とする（人数・各種集計・推移グラフ共通）。
+      // 「担当顧客情報数」（全期間）は原則assignedFpId（uid）で突合し、同姓同名ユーザーによる
+      // 誤集計を防ぐ。assignedFpIdが無い過去データ（CSV取込分等）のみ、従来通り
+      // assignedFpName（氏名）で突合する
       const groupMemberUids = new Map<GroupId, Set<string>>(
         groupIds.map(gid => [gid, new Set(users.value.filter(u => u.groupId === gid && !u.isWithdrawn).map(u => u.uid))]),
       )
@@ -134,25 +150,46 @@ export const useTeamStats = () => {
         if (c.assignedFpId) return groupMemberUids.get(gid)!.has(c.assignedFpId)
         return !!c.assignedFpName && groupMemberNames.get(gid)!.has(c.assignedFpName)
       }
+
+      // 当月の新規登録・紹介・活動報告は、担当FPではなく「実際に登録した人」
+      // （createdBy／authorId）を基準に集計する（担当FPと入力者が異なるケースがあるため）
+      const newCustomersThisMonth = customers.filter(c => isThisMonth(c.createdAt))
+      const referralsByCreator = new Map<string, Referral[]>()
+      for (const r of referralsThisMonth) {
+        const list = referralsByCreator.get(r.createdBy) ?? []
+        list.push(r)
+        referralsByCreator.set(r.createdBy, list)
+      }
+
       groupStats.value = groupIds.map((gid) => {
         const members = users.value.filter(u => u.groupId === gid && !u.isWithdrawn)
-        const memberUids  = new Set(members.map(u => u.uid))
 
-        const newPersonalData = customers.filter(c =>
-          isThisMonth(c.createdAt) && customerBelongsToGroup(c, gid),
-        ).length
+        const totalCustomers = allCustomers.value.filter(c => customerBelongsToGroup(c, gid)).length
 
-        const activityReports = portalStore.posts.value.filter(p =>
-          isThisMonth(p.createdAt) && memberUids.has(p.authorId),
-        ).length
+        const memberStats: GroupMemberStat[] = members
+          .map((u) => {
+            const newPersonalData = newCustomersThisMonth.filter(c => c.createdBy === u.uid).length
+            const referralCount   = (referralsByCreator.get(u.uid) ?? []).length
+            const activityReports = portalStore.posts.value.filter(p =>
+              isThisMonth(p.createdAt) && p.authorId === u.uid,
+            ).length
+            return { uid: u.uid, name: u.displayName, newPersonalData, referralCount, activityReports }
+          })
+          .sort((a, b) =>
+            (b.newPersonalData + b.referralCount + b.activityReports)
+            - (a.newPersonalData + a.referralCount + a.activityReports),
+          )
 
         return {
           id: gid,
           label: groupLabelById.get(gid) ?? gid,
           color: getGroupColor(gid),
           memberCount: members.length,
-          newPersonalData,
-          activityReports,
+          totalCustomers,
+          newPersonalData: memberStats.reduce((sum, m) => sum + m.newPersonalData, 0),
+          referralCount:   memberStats.reduce((sum, m) => sum + m.referralCount, 0),
+          activityReports: memberStats.reduce((sum, m) => sum + m.activityReports, 0),
+          members: memberStats,
         }
       })
 

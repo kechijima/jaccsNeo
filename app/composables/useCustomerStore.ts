@@ -132,11 +132,14 @@ export const useCustomerStore = () => {
       ...form,
       assignedFpId:   form.assignedFpId   ?? userId,
       assignedFpName: form.assignedFpName ?? userName,
+      // 登録した人（チームダッシュボードの「当月の新規登録」集計で使用。担当FPとは
+      // 別人がデータ入力を代行するケースがあるため、担当FPとは独立して記録する）
+      createdBy: userId,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     })
     const ref = await addDoc(customersCol(), payload)
-    customers.value.unshift({ id: ref.id, ...form, createdAt: now, updatedAt: now } as Customer)
+    customers.value.unshift({ id: ref.id, ...form, createdBy: userId, createdAt: now, updatedAt: now } as Customer)
     return ref.id
   }
 

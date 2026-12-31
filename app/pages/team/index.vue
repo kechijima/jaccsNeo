@@ -38,6 +38,12 @@ const fpRankingWithBadge = computed(() =>
 
 const maxServicePostCount = computed(() => Math.max(1, ...serviceRanking.value.map(s => s.postCount)))
 
+// グループごとの「誰が何件なのか」内訳の開閉状態
+const expandedGroups = ref<Record<string, boolean>>({})
+const toggleGroupMembers = (gid: string) => {
+  expandedGroups.value[gid] = !expandedGroups.value[gid]
+}
+
 // 個人KPI（一般FP。当月の実績をFirestoreの実データから集計したもの）
 const myKpis = computed(() => [
   { label: '今月の活動数',   value: myStats.value.activityCount, unit: '件', icon: 'heroicons:clipboard-document-list', color: 'bg-blue-50 text-blue-700' },
@@ -78,22 +84,57 @@ const maxTotal = computed(() => Math.max(1, ...monthlyTrend.value.map(m => m.tot
       <!-- グループ別KPI -->
       <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div v-for="g in groupStats" :key="g.id" class="card p-5">
-          <div class="flex items-center gap-3 mb-4">
-            <div class="h-3 w-3 rounded-full" :class="g.color" />
-            <h2 class="font-semibold text-gray-900">{{ g.label }}</h2>
+          <div class="flex items-center justify-between mb-4">
+            <div class="flex items-center gap-3">
+              <div class="h-3 w-3 rounded-full" :class="g.color" />
+              <h2 class="font-semibold text-gray-900">{{ g.label }}</h2>
+            </div>
+            <span class="text-xs text-gray-400">{{ g.memberCount }}名</span>
           </div>
-          <div class="grid grid-cols-3 gap-2 text-center">
+          <div class="grid grid-cols-2 gap-2 text-center mb-3">
             <div>
-              <p class="text-2xl font-bold text-gray-900">{{ g.memberCount }}</p>
-              <p class="text-xs text-gray-500">人数</p>
+              <p class="text-2xl font-bold text-gray-900">{{ g.totalCustomers }}</p>
+              <p class="text-xs text-gray-500">顧客情報数</p>
             </div>
             <div>
               <p class="text-2xl font-bold text-gray-900">{{ g.newPersonalData }}</p>
-              <p class="text-xs text-gray-500">新規顧客情報</p>
+              <p class="text-xs text-gray-500">当月の新規登録</p>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2 text-center mb-3">
+            <div>
+              <p class="text-2xl font-bold text-gray-900">{{ g.referralCount }}</p>
+              <p class="text-xs text-gray-500">当月の紹介数</p>
             </div>
             <div>
               <p class="text-2xl font-bold text-gray-900">{{ g.activityReports }}</p>
-              <p class="text-xs text-gray-500">活動報告</p>
+              <p class="text-xs text-gray-500">当月の活動報告</p>
+            </div>
+          </div>
+
+          <button
+            class="w-full flex items-center justify-center gap-1 text-xs text-primary-600 hover:text-primary-700 py-1.5 border-t border-gray-100"
+            @click="toggleGroupMembers(g.id)"
+          >
+            {{ expandedGroups[g.id] ? '内訳を閉じる' : '内訳を見る（誰が何件か）' }}
+            <Icon
+              name="heroicons:chevron-down"
+              class="h-3.5 w-3.5 transition-transform"
+              :class="{ 'rotate-180': expandedGroups[g.id] }"
+            />
+          </button>
+
+          <div v-if="expandedGroups[g.id]" class="mt-2 space-y-1.5">
+            <p v-if="g.members.length === 0" class="text-xs text-gray-400 text-center py-2">メンバーがいません</p>
+            <div
+              v-for="m in g.members"
+              :key="m.uid"
+              class="flex items-center justify-between text-xs rounded-lg px-2 py-1.5 bg-gray-50"
+            >
+              <span class="font-medium text-gray-700 truncate">{{ m.name }}</span>
+              <span class="text-gray-500 shrink-0 ml-2">
+                新規{{ m.newPersonalData }}・紹介{{ m.referralCount }}・活動{{ m.activityReports }}
+              </span>
             </div>
           </div>
         </div>
