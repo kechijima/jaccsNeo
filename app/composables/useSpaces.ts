@@ -259,10 +259,16 @@ export const useSpaces = () => {
   }
 
   // ===== 投稿更新 =====
+  // 投稿者情報も最後に更新した人に更新する。通常の投稿編集は投稿者本人しか
+  // 行えないため実質変化はないが、スペース設定のピン留め投稿（サムネイル）は
+  // 別の管理者が後から内容を更新することがあり、その場合に最初に作成した人の
+  // 投稿者情報のまま残ってしまっていたのを解消する
   const updatePost = async (spaceId: string, postId: string, content: string): Promise<void> => {
     await updateDoc(doc($db, 'spaces', spaceId, 'posts', postId), {
       content,
-      updatedAt: serverTimestamp(),
+      authorUid:  authStore.user?.uid,
+      authorName: authStore.user?.displayName,
+      updatedAt:  serverTimestamp(),
     })
   }
 
