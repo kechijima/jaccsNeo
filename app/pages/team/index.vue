@@ -104,7 +104,7 @@ const maxTotal = computed(() => Math.max(1, ...monthlyTrend.value.map(m => m.tot
           <div class="grid grid-cols-2 gap-2 text-center mb-3">
             <div>
               <p class="text-2xl font-bold text-gray-900">{{ g.referralCount }}</p>
-              <p class="text-xs text-gray-500">当月の紹介数</p>
+              <p class="text-xs text-gray-500">当月の地方紹介数</p>
             </div>
             <div>
               <p class="text-2xl font-bold text-gray-900">{{ g.activityReports }}</p>
@@ -133,7 +133,7 @@ const maxTotal = computed(() => Math.max(1, ...monthlyTrend.value.map(m => m.tot
             >
               <span class="font-medium text-gray-700 truncate">{{ m.name }}</span>
               <span class="text-gray-500 shrink-0 ml-2">
-                新規{{ m.newPersonalData }}・紹介{{ m.referralCount }}・活動{{ m.activityReports }}
+                新規{{ m.newPersonalData }}・地方紹介{{ m.referralCount }}・活動{{ m.activityReports }}
               </span>
             </div>
           </div>

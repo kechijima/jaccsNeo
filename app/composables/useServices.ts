@@ -98,6 +98,20 @@ export const useServices = () => {
     return snap.docs.map(d => toCase(d.id, d.data()))
   }
 
+  // ===== 指定サービスタイプ（アプリ管理で作成したカスタムアプリも含む）で、
+  // 指定日時以降に登録された案件を取得する =====
+  // チームダッシュボードの「当月の登録数」集計向け（地方紹介アプリ等）。serviceTypeは
+  // 固定19アプリに限らずAppDefのIDも渡せるよう文字列で受け取る。serviceType+createdAtの
+  // 複合インデックスが必要（firestore.indexes.jsonに定義、CIで自動デプロイされる）
+  const fetchCasesCreatedSinceByServiceType = async (serviceType: string, since: Date): Promise<ServiceCase[]> => {
+    const snap = await getDocs(query(
+      collectionGroup($db, 'cases'),
+      where('serviceType', '==', serviceType),
+      where('createdAt', '>=', since),
+    ))
+    return snap.docs.map(d => toCase(d.id, d.data()))
+  }
+
   // ===== 指定サービスタイプの案件をページ単位で取得 =====
   // 一覧を開いた時点で全件（数百〜数千件）を丸ごと取得すると読み込みが重くなるため、
   // 既定では上位N件だけを取得し、「もっと見る」で続きを取得する。serviceTypeでの絞り込みに
@@ -376,6 +390,7 @@ export const useServices = () => {
     fetchAllCases,
     fetchCasesWithReminders,
     fetchAllCasesForType,
+    fetchCasesCreatedSinceByServiceType,
     fetchCasesPageForType,
     fetchCasesPageForTypeFiltered,
     fetchCaseCountsForCustomer,

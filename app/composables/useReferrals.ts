@@ -50,14 +50,6 @@ export const useReferrals = () => {
     return snap.docs.map(d => toReferral(d.id, d.data()))
   }
 
-  // 指定日時以降に登録された紹介関係のみを取得する（チームダッシュボードの当月紹介数
-  // 集計向け。単一フィールドの範囲検索のみのため追加のインデックス設定は不要）
-  const fetchReferralsCreatedSince = async (since: Date): Promise<Referral[]> => {
-    const q = query(referralsCol(), where('createdAt', '>=', since))
-    const snap = await getDocs(q)
-    return snap.docs.map(d => toReferral(d.id, d.data()))
-  }
-
   // ===== 紹介関係を登録 =====
   const createReferral = async (
     fromCustomerId: string,
@@ -86,7 +78,6 @@ export const useReferrals = () => {
     fetchReferredBy,
     fetchReferredTo,
     fetchReferralsByUser,
-    fetchReferralsCreatedSince,
     createReferral,
     deleteReferral,
   }

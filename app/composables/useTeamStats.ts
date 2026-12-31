@@ -4,7 +4,7 @@ import { usePortalStore } from '~/composables/usePortalStore'
 import { useServices } from '~/composables/useServices'
 import { useLifeInsuranceCases } from '~/composables/useLifeInsuranceCases'
 import { useReferrals } from '~/composables/useReferrals'
-import type { Referral } from '~/types/referral'
+import { useAppDefs } from '~/composables/useAppDefs'
 import { useGroups } from '~/composables/useGroups'
 import { useGroupLabels } from '~/composables/useGroupLabels'
 import { useAuthStore } from '~/stores/auth'
@@ -46,7 +46,7 @@ export interface GroupStat {
   memberCount: number
   totalCustomers: number     // 担当顧客情報数（全期間・担当FP基準）
   newPersonalData: number    // 当月の新規登録数（登録した人＝createdBy基準）
-  referralCount: number      // 当月の紹介数（登録した人＝createdBy基準）
+  referralCount: number      // 当月の地方紹介アプリへの登録数（登録した人＝createdBy基準）
   activityReports: number    // 当月の活動報告数
   members: GroupMemberStat[]
 }
@@ -84,9 +84,10 @@ export const useTeamStats = () => {
   const { fetchUsers } = useUsers()
   const { fetchCustomersCreatedSince, ensureLoaded: ensureCustomersLoaded, customers: allCustomers } = useCustomerStore()
   const portalStore = usePortalStore()
-  const { fetchCaseCountsByType, fetchContractedCountsByTypeThisMonth, fetchContractedCountForAssigneeThisMonth } = useServices()
+  const { fetchCaseCountsByType, fetchContractedCountsByTypeThisMonth, fetchContractedCountForAssigneeThisMonth, fetchCasesCreatedSinceByServiceType } = useServices()
   const { cases: liCases, fetchAll: fetchLiCases } = useLifeInsuranceCases()
-  const { fetchReferralsByUser, fetchReferralsCreatedSince } = useReferrals()
+  const { fetchReferralsByUser } = useReferrals()
+  const { fetchAll: fetchAppDefs, appDefs } = useAppDefs()
   const { fetchGroups } = useGroups()
   const { getGroupColor, ensureLoaded: ensureGroupLabelsLoaded } = useGroupLabels()
   const authStore = useAuthStore()
@@ -118,7 +119,7 @@ export const useTeamStats = () => {
     if (loaded.value && !force) return
     loading.value = true
     try {
-      const [allGroups, , , , customers, caseCounts, contractedCounts, , referralsThisMonth] = await Promise.all([
+      const [allGroups, , , , customers, caseCounts, contractedCounts] = await Promise.all([
         fetchGroups(),
         fetchLiCases(),
         portalStore.fetchAllPosts(),
@@ -127,9 +128,20 @@ export const useTeamStats = () => {
         fetchCaseCountsByType(),
         fetchContractedCountsByTypeThisMonth(monthStart()),
         ensureCustomersLoaded(),
-        fetchReferralsCreatedSince(monthStart()),
+        fetchAppDefs(),
       ])
       users.value = await fetchUsers()
+
+      // 「地方紹介」アプリ（アプリ管理で作成したカスタムアプリ）に当月登録された
+      // 案件を、紹介数として集計する。アプリ名が変更・削除されている場合は
+      // 0件として扱う（ダッシュボード全体のエラーにはしない）
+      const referralAppDef = appDefs.value.find(a => a.name.includes('地方紹介'))
+      const referralCasesThisMonth = referralAppDef
+        ? await fetchCasesCreatedSinceByServiceType(
+            referralAppDef.sourceServiceType ?? referralAppDef.id,
+            monthStart(),
+          )
+        : []
 
       const byName = new Map(users.value.map(u => [u.displayName, u]))
       const groupLabelById = new Map(allGroups.map(g => [g.id, g.name]))
@@ -154,11 +166,9 @@ export const useTeamStats = () => {
       // 当月の新規登録・紹介・活動報告は、担当FPではなく「実際に登録した人」
       // （createdBy／authorId）を基準に集計する（担当FPと入力者が異なるケースがあるため）
       const newCustomersThisMonth = customers.filter(c => isThisMonth(c.createdAt))
-      const referralsByCreator = new Map<string, Referral[]>()
-      for (const r of referralsThisMonth) {
-        const list = referralsByCreator.get(r.createdBy) ?? []
-        list.push(r)
-        referralsByCreator.set(r.createdBy, list)
+      const referralsByCreator = new Map<string, number>()
+      for (const c of referralCasesThisMonth) {
+        referralsByCreator.set(c.createdBy, (referralsByCreator.get(c.createdBy) ?? 0) + 1)
       }
 
       groupStats.value = groupIds.map((gid) => {
@@ -169,7 +179,7 @@ export const useTeamStats = () => {
         const memberStats: GroupMemberStat[] = members
           .map((u) => {
             const newPersonalData = newCustomersThisMonth.filter(c => c.createdBy === u.uid).length
-            const referralCount   = (referralsByCreator.get(u.uid) ?? []).length
+            const referralCount   = referralsByCreator.get(u.uid) ?? 0
             const activityReports = portalStore.posts.value.filter(p =>
               isThisMonth(p.createdAt) && p.authorId === u.uid,
             ).length
