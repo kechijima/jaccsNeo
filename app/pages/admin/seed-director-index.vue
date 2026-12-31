@@ -120,6 +120,48 @@ const runOrphanCleanup = async () => {
       </p>
     </div>
 
+    <!-- 脱退済みメンバーのクリーンアップ（上部の状態確認が固まった場合でも操作できるよう、
+         あえて確認中ゲートの外に出している。本処理は内部で独自にFirestoreへ問い合わせるため、
+         上の「状態確認中」が終わっていなくても実行可能） -->
+    <div class="border border-gray-100 rounded-xl p-4 md:p-6 space-y-3">
+      <div>
+        <h2 class="font-semibold text-gray-900 flex items-center gap-2">
+          <Icon name="heroicons:user-minus" class="h-5 w-5 text-primary-600" />
+          脱退済みメンバーのクリーンアップ
+        </h2>
+        <p class="text-sm text-gray-500 mt-0.5">
+          組合員の脱退承認時にディレクター逆引きから自動的に除外する機能を追加する前に脱退承認されたメンバーが、
+          担当メンバー一覧に残ったままになっている場合があります。このボタンで一括除去できます（何度実行しても問題ありません）。
+        </p>
+      </div>
+
+      <div v-if="cleanupError" class="rounded-lg bg-red-50 border border-red-200 px-4 py-3 flex items-start gap-3">
+        <Icon name="heroicons:exclamation-circle" class="h-5 w-5 text-red-500 shrink-0 mt-0.5" />
+        <p class="text-sm text-red-700">{{ cleanupError }}</p>
+      </div>
+
+      <div v-if="cleanupResult" class="rounded-lg bg-green-50 border border-green-200 px-4 py-3 flex items-start gap-3">
+        <Icon name="heroicons:check-circle" class="h-5 w-5 text-green-500 shrink-0 mt-0.5" />
+        <div class="text-sm text-green-700">
+          <p v-if="cleanupResult.removedNames.length === 0">脱退済みメンバーの残留はありませんでした。</p>
+          <p v-else>{{ cleanupResult.removedNames.length }}名を{{ cleanupResult.touchedRows }}件の担当行から除外しました。</p>
+          <p v-if="cleanupResult.removedNames.length > 0" class="mt-0.5 text-green-600">
+            除外したメンバー: {{ cleanupResult.removedNames.join('、') }}
+          </p>
+        </div>
+      </div>
+
+      <button
+        class="btn-secondary flex items-center gap-2"
+        :disabled="cleaning"
+        @click="runCleanup"
+      >
+        <Icon v-if="cleaning" name="heroicons:arrow-path" class="h-4 w-4 animate-spin" />
+        <Icon v-else name="heroicons:user-minus" class="h-4 w-4" />
+        {{ cleaning ? '確認中...' : '脱退済みメンバーを除去する' }}
+      </button>
+    </div>
+
     <!-- 状態確認中 -->
     <div v-if="checking" class="card p-8 text-center">
       <Icon name="heroicons:arrow-path" class="h-8 w-8 text-gray-300 mx-auto mb-2 animate-spin" />
@@ -171,46 +213,6 @@ const runOrphanCleanup = async () => {
           <Icon name="heroicons:users" class="h-4 w-4" />
           メンバー一覧で確認
         </NuxtLink>
-      </div>
-
-      <!-- 脱退済みメンバーのクリーンアップ -->
-      <div class="border-t border-gray-100 pt-6 mt-2 space-y-3">
-        <div>
-          <h2 class="font-semibold text-gray-900 flex items-center gap-2">
-            <Icon name="heroicons:user-minus" class="h-5 w-5 text-primary-600" />
-            脱退済みメンバーのクリーンアップ
-          </h2>
-          <p class="text-sm text-gray-500 mt-0.5">
-            組合員の脱退承認時にディレクター逆引きから自動的に除外する機能を追加する前に脱退承認されたメンバーが、
-            担当メンバー一覧に残ったままになっている場合があります。このボタンで一括除去できます（何度実行しても問題ありません）。
-          </p>
-        </div>
-
-        <div v-if="cleanupError" class="rounded-lg bg-red-50 border border-red-200 px-4 py-3 flex items-start gap-3">
-          <Icon name="heroicons:exclamation-circle" class="h-5 w-5 text-red-500 shrink-0 mt-0.5" />
-          <p class="text-sm text-red-700">{{ cleanupError }}</p>
-        </div>
-
-        <div v-if="cleanupResult" class="rounded-lg bg-green-50 border border-green-200 px-4 py-3 flex items-start gap-3">
-          <Icon name="heroicons:check-circle" class="h-5 w-5 text-green-500 shrink-0 mt-0.5" />
-          <div class="text-sm text-green-700">
-            <p v-if="cleanupResult.removedNames.length === 0">脱退済みメンバーの残留はありませんでした。</p>
-            <p v-else>{{ cleanupResult.removedNames.length }}名を{{ cleanupResult.touchedRows }}件の担当行から除外しました。</p>
-            <p v-if="cleanupResult.removedNames.length > 0" class="mt-0.5 text-green-600">
-              除外したメンバー: {{ cleanupResult.removedNames.join('、') }}
-            </p>
-          </div>
-        </div>
-
-        <button
-          class="btn-secondary flex items-center gap-2"
-          :disabled="cleaning"
-          @click="runCleanup"
-        >
-          <Icon v-if="cleaning" name="heroicons:arrow-path" class="h-4 w-4 animate-spin" />
-          <Icon v-else name="heroicons:user-minus" class="h-4 w-4" />
-          {{ cleaning ? '確認中...' : '脱退済みメンバーを除去する' }}
-        </button>
       </div>
 
       <!-- ユーザーデータからの再同期 -->
