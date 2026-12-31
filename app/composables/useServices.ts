@@ -166,8 +166,13 @@ export const useServices = () => {
   // ===== 全顧客横断・サービスタイプごとの「今月成約」件数 =====
   // チーム統計（サービス別ランキング）向け。以前はfetchAllCases()で全顧客・全19アプリ分の
   // 全期間の案件を丸ごと取得してからクライアント側で絞り込んでいたが、型ごとに
-  // status・updatedAtの範囲条件を付けた件数集計に変更する（serviceType+status+updatedAtの
-  // 既存の複合インデックスをそのまま利用できるため、新規のインデックス追加は不要）
+  // status・updatedAtの範囲条件を付けた件数集計に変更する。
+  // 注意: 案件一覧（orderBy('updatedAt','desc')を明示的に使う画面）向けの既存の複合
+  // インデックス（serviceType+status+updatedAt DESC）は、このクエリでは使えない。
+  // このクエリはorderByを指定していないため暗黙の昇順ソートになり、Firestoreが
+  // 内部的に付与するドキュメントID（__name__）の並び順もASCENDINGになる一方、
+  // 既存インデックスは（updatedAt DESCに合わせて）__name__もDESCENDINGで作られて
+  // いるため一致しない（firestore.indexes.jsonのupdatedAt ASCENDING版を参照）
   const fetchContractedCountsByTypeThisMonth = async (monthStart: Date): Promise<Record<string, number>> => {
     const results = await Promise.all(
       ALL_SERVICE_TYPES.filter(t => t !== 'lifeInsurance').map(async (type) => {
