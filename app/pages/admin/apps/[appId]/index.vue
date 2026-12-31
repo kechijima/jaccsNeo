@@ -5,6 +5,8 @@ import { useUsers } from '~/composables/useUsers'
 import { useOperationLog } from '~/composables/useOperationLog'
 import { useSpecialTeams } from '~/composables/useSpecialTeams'
 import { useStorage } from '~/composables/useStorage'
+import { useServices } from '~/composables/useServices'
+import { useLifeInsuranceCases } from '~/composables/useLifeInsuranceCases'
 import { SERVICE_LABELS, STATUS_LABELS, APP_CATEGORY_LIST } from '~/types/service'
 import { readCsvFile, parseCsv, guessFieldType } from '~/utils/csv'
 import type { AppUser } from '~/types/user'
@@ -23,6 +25,8 @@ const { fetchOne, update, remove, appDefs: allAppDefs, fetchAll: fetchAllAppDefs
 const { fetchUsers } = useUsers()
 const { fetchAll: fetchSpecialTeams } = useSpecialTeams()
 const { uploadImage } = useStorage()
+const { deleteAllCasesForType } = useServices()
+const { deleteAll: deleteAllLifeInsuranceCases } = useLifeInsuranceCases()
 
 const loading = ref(true)
 const loadError = ref('')
@@ -712,6 +716,36 @@ const submitSettings = async () => {
     settingsError.value = e.message ?? '保存に失敗しました'
   } finally {
     settingsSaving.value = false
+  }
+}
+
+// ── 全レコード削除 ────────────────────────────────────────────
+// このアプリに紐づく案件データ（customers/{customerId}/services/{serviceType}/cases、
+// lifeInsuranceのみ別コレクションのlifeInsuranceCases）を全件削除する。
+// アプリ自体の削除（handleDeleteApp）とは独立しており、データのみを消したい場合に使う
+const showDeleteAllCasesConfirm = ref(false)
+const deleteAllCasesConfirmText = ref('')
+const deletingAllCases = ref(false)
+const deleteAllCasesError = ref('')
+const deleteAllCasesDone = ref(false)
+const deletedCaseCount = ref(0)
+
+const handleDeleteAllCases = async () => {
+  if (deleteAllCasesConfirmText.value !== appName.value || deletingAllCases.value) return
+  deletingAllCases.value = true
+  deleteAllCasesError.value = ''
+  try {
+    deletedCaseCount.value = sourceServiceType.value === 'lifeInsurance'
+      ? await deleteAllLifeInsuranceCases()
+      : await deleteAllCasesForType(sourceServiceType.value as any)
+    useOperationLog().log('app_delete_all_cases', appName.value).catch(() => {})
+    deleteAllCasesDone.value = true
+    showDeleteAllCasesConfirm.value = false
+    deleteAllCasesConfirmText.value = ''
+  } catch (e: any) {
+    deleteAllCasesError.value = e.message ?? '削除に失敗しました'
+  } finally {
+    deletingAllCases.value = false
   }
 }
 
@@ -1728,6 +1762,52 @@ const handleDeleteApp = async () => {
                 </label>
               </div>
             </template>
+          </div>
+
+          <div v-if="sourceServiceType" class="rounded-lg border border-red-100 p-3 space-y-2">
+            <button
+              v-if="!showDeleteAllCasesConfirm"
+              type="button"
+              class="w-full text-sm text-red-500 hover:bg-red-50 rounded-lg py-2 transition flex items-center justify-center gap-1.5"
+              @click="showDeleteAllCasesConfirm = true"
+            >
+              <Icon name="heroicons:trash" class="h-4 w-4" />
+              このアプリの全レコードを削除する
+            </button>
+            <div v-else class="space-y-2">
+              <p class="text-xs text-red-600">
+                このアプリに登録されている案件データをすべて削除します。この操作は取り消せません。
+                確認のため、アプリ名「{{ appName }}」を入力してください。
+              </p>
+              <input
+                v-model="deleteAllCasesConfirmText"
+                type="text"
+                class="input-field text-sm"
+                :placeholder="appName"
+              />
+              <div class="flex gap-2">
+                <button type="button" class="flex-1 btn-secondary text-sm" @click="showDeleteAllCasesConfirm = false; deleteAllCasesConfirmText = ''">
+                  キャンセル
+                </button>
+                <button
+                  type="button"
+                  class="flex-1 rounded-lg bg-red-600 text-white text-sm py-2 hover:bg-red-700 transition disabled:opacity-50"
+                  :disabled="deleteAllCasesConfirmText !== appName || deletingAllCases"
+                  @click="handleDeleteAllCases"
+                >
+                  <Icon v-if="deletingAllCases" name="heroicons:arrow-path" class="h-4 w-4 animate-spin inline" />
+                  完全に削除する
+                </button>
+              </div>
+            </div>
+            <div v-if="deleteAllCasesDone" class="flex items-center gap-2 bg-green-50 border border-green-200 rounded-lg px-3 py-2 text-xs text-green-700">
+              <Icon name="heroicons:check-circle" class="h-4 w-4 shrink-0" />
+              {{ deletedCaseCount }}件の案件データを削除しました
+            </div>
+            <div v-if="deleteAllCasesError" class="flex items-center gap-2 bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-xs text-red-700">
+              <Icon name="heroicons:exclamation-circle" class="h-4 w-4 shrink-0" />
+              {{ deleteAllCasesError }}
+            </div>
           </div>
 
           <div class="rounded-lg border border-red-100 p-3">

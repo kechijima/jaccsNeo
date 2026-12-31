@@ -7,6 +7,7 @@ import {
   addDoc,
   updateDoc,
   deleteDoc,
+  writeBatch,
   query,
   where,
   orderBy,
@@ -304,6 +305,19 @@ export const useServices = () => {
     await deleteDoc(doc($db, 'customers', customerId, 'services', serviceType, 'cases', caseId))
   }
 
+  // ===== 指定サービスタイプの案件を全件削除（アプリ管理の危険な操作用） =====
+  const deleteAllCasesForType = async (serviceType: ServiceType): Promise<number> => {
+    const snap = await getDocs(query(collectionGroup($db, 'cases'), where('serviceType', '==', serviceType)))
+    const refs = snap.docs.map(d => d.ref)
+    const CHUNK = 400
+    for (let i = 0; i < refs.length; i += CHUNK) {
+      const batch = writeBatch($db)
+      refs.slice(i, i + CHUNK).forEach(ref => batch.delete(ref))
+      await batch.commit()
+    }
+    return refs.length
+  }
+
   // ===== ステータス・進捗報告更新 =====
   const updateCaseStatus = async (customerId: string, serviceType: ServiceType, caseId: string, newStatus: ServiceStatus, oldStatus: ServiceStatus): Promise<void> => {
     const report: Partial<ServiceProgressReport> = {
@@ -367,6 +381,7 @@ export const useServices = () => {
     createCase,
     updateCase,
     deleteCase,
+    deleteAllCasesForType,
     updateCaseStatus,
     addProgressReport,
   }

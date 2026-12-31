@@ -140,6 +140,20 @@ export const useLifeInsuranceCases = () => {
     cases.value = cases.value.filter(c => c.id !== id)
   }
 
+  // ===== 全件削除（アプリ管理の危険な操作用） =====
+  const deleteAll = async (): Promise<number> => {
+    const snap = await getDocs(collection($db, COLLECTION))
+    const refs = snap.docs.map(d => d.ref)
+    const CHUNK = 400
+    for (let i = 0; i < refs.length; i += CHUNK) {
+      const batch = writeBatch($db)
+      refs.slice(i, i + CHUNK).forEach(ref => batch.delete(ref))
+      await batch.commit()
+    }
+    cases.value = []
+    return refs.length
+  }
+
   // kintone CSVから取り込んだ既存61件をFirestoreへ一括投入する初回移行処理（管理者操作）
   const seedFromStatic = async (): Promise<number> => {
     const chunkSize = 400 // Firestoreの1バッチ上限（500件）未満に収める
@@ -159,7 +173,7 @@ export const useLifeInsuranceCases = () => {
   }
 
   return {
-    cases, loading, loaded, fetchAll, getByCustomerId, getById, create, update, remove, seedFromStatic,
+    cases, loading, loaded, fetchAll, getByCustomerId, getById, create, update, remove, deleteAll, seedFromStatic,
     fetchCountForCustomer, fetchCustomerIdsWithCases, fetchCasesWithReminders,
   }
 }

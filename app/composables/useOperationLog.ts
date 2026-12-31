@@ -13,6 +13,7 @@ export type OperationLogAction =
   | 'login'
   | 'logout'
   | 'app_delete'
+  | 'app_delete_all_cases'
   | 'space_archive'
   | 'kumiai_create'
   | 'kumiai_dissolve'
@@ -29,6 +30,7 @@ export const OPERATION_LOG_LABELS: Record<OperationLogAction, string> = {
   login:             'ログイン',
   logout:            'ログアウト',
   app_delete:        'アプリの削除',
+  app_delete_all_cases: 'アプリの全レコード削除',
   space_archive:     'スペースのアーカイブ切替',
   kumiai_create:     '組合・準備室の登録',
   kumiai_dissolve:   '組合の解体',
