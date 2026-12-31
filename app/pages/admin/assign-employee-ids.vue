@@ -122,9 +122,9 @@ const autoAssignedUids = computed(() => new Set(
   namedRows.value.filter(r => r.status === 'assign' && r.uid).map(r => r.uid!),
 ))
 
-// no_match行の手動選択プルダウンに出す候補（脱退済み・既にID設定済み・自動照合済みは除外）
+// no_match行の手動選択プルダウンに出す候補（脱退済みのみ除外。未脱退であれば選択可能）
 const manualSelectOptions = computed(() => allUsers.value
-  .filter(u => !u.isWithdrawn && !u.employeeId && !autoAssignedUids.value.has(u.uid))
+  .filter(u => !u.isWithdrawn)
   .sort((a, b) => a.displayName.localeCompare(b.displayName, 'ja')),
 )
 
