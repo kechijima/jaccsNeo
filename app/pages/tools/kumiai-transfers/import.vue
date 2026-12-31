@@ -4,7 +4,11 @@
 // （新規登録時の適用プランと、プラン変更時の変更後プラン）存在するため、
 // utils/csv.tsのparseCsv（見出し名をキーにしたオブジェクトに変換する方式）
 // では列が衝突して片方が失われてしまう。そのためこの画面だけはPapaParseを
-// 直接使い、列の「位置（インデックス）」で固定的に読み取る
+// 直接使い、列の「位置（インデックス）」で読み取る。
+// ただし列の並び順はkintone側の設定変更でずれる可能性があるため、固定の
+// インデックスに頼らず、アップロードされたCSVの見出し行から都度その場で
+// 列位置を解決する（resolveColumns）。「適用プラン」のみ同一見出しが2つ
+// 存在するため、1つ目を新規登録時、2つ目をプラン変更時として扱う
 import Papa from 'papaparse'
 import { readCsvFile } from '~/utils/csv'
 import { downloadCsv } from '~/utils/csvCustomer'
@@ -12,7 +16,7 @@ import { useKumiaiTransfers } from '~/composables/useKumiaiTransfers'
 import { useGroups } from '~/composables/useGroups'
 import { useUsers } from '~/composables/useUsers'
 import { KUMIAI_TRANSFER_TYPE_LABELS } from '~/types/tools'
-import type { KumiaiTransferForm, KumiaiTransferType, KumiaiTransferProgress } from '~/types/tools'
+import type { KumiaiTransferForm, KumiaiTransferType, KumiaiTransferProgress, KumiaiTransferRecord } from '~/types/tools'
 import type { AppUser } from '~/types/user'
 
 definePageMeta({ middleware: ['auth', 'admin'] })
@@ -21,48 +25,110 @@ const { fetchAll, createFromImport, updateFromImport } = useKumiaiTransfers()
 const { fetchGroups } = useGroups()
 const { fetchUsers } = useUsers()
 
-// kintoneエクスポートCSVの列位置（0始まり）。責任者は本アプリのデータ
-// モデルでは扱わない（kintoneアプリの通知先設定がそのまま全行に出力されて
-// いるだけで、レコードごとの業務データではないため）。
-// レコード番号（recordNumber）はkintoneIdとして保持し、再インポート時の
-// 重複判定（更新 or 新規追加）に使う
-const COL = {
-  recordNumber: 0, kumiaiName: 1, memberName: 2, kana: 3, requestType: 4, applyMonth: 5,
-  mainDirector: 6, subDirector: 7, newPlanAtNew: 8, age: 9, planChangeEmail: 10,
-  priorMainDirector: 11, newMainDirector: 12, priorSubDirector: 13, newSubDirector: 14,
-  priorKumiaiName: 15, newKumiaiName: 16, updatedByEmail: 18, createdByEmail: 19,
-  updatedAt: 20, createdAt: 21,
-  newPlanAtChange: 22, currentPlan: 23, referrer: 24, launchDate: 25, day100Date: 26,
-  day50Date: 27, jaccsRegistered: 28, selfIntroPosted: 29, profileEdited: 30,
-  priorOccupation: 31, invoiceRegistered: 32, invoiceNumber: 33, billingAddress: 34,
-  groupReterace: 35, groupMiraito: 36, groupAsset: 37, priorGroupName: 38, newGroupName: 39,
-} as const
+// ダウンロード用テンプレートCSVの列順（この並びで保存して記入してもらう）。
+// アップロード時はこの並びどおりである必要はない（resolveColumnsが見出し名で
+// 都度解決するため）
+const TEMPLATE_HEADERS = [
+  'レコード番号', '組合名', '組合員名', 'ふりがな', '依頼内容', '適用年月（〇〇年△月）',
+  'メインディレクター', 'サブディレクター', '適用プラン', '年齢',
+  'メールアドレス（プランをSプランからBプランに変更する方のみ）',
+  '変更前メインディレクター', '変更後メインディレクター', '変更前サブディレクター', '変更後サブディレクター',
+  '変更前組合名', '変更後組合名', '責任者', '更新者', '作成者', '更新日時', '作成日時',
+  '適用プラン', '現在プラン', '紹介者', '立上げ日', '100日後の日付', '50日後の日付',
+  'JACCS登録', '自己紹介投稿', 'プロフィール編集', 'サラリーの職業(新規登録時)',
+  'インボイスの登録', 'インボイス番号', '請求書反映用の住所(郵便番号を含む)',
+  '所属グループ[Reteraceグループ]', '所属グループ[Miraitoグループ]', '所属グループ[Assetグループ]',
+  '変更前グループ名', '変更後グループ名',
+]
+
+type ColMap = Record<
+  'recordNumber' | 'kumiaiName' | 'memberName' | 'kana' | 'requestType' | 'applyMonth'
+  | 'mainDirector' | 'subDirector' | 'newPlanAtNew' | 'age' | 'planChangeEmail'
+  | 'priorMainDirector' | 'newMainDirector' | 'priorSubDirector' | 'newSubDirector'
+  | 'priorKumiaiName' | 'newKumiaiName' | 'updatedByEmail' | 'createdByEmail'
+  | 'updatedAt' | 'createdAt' | 'newPlanAtChange' | 'currentPlan' | 'referrer'
+  | 'launchDate' | 'day100Date' | 'day50Date' | 'jaccsRegistered' | 'selfIntroPosted'
+  | 'profileEdited' | 'priorOccupation' | 'invoiceRegistered' | 'invoiceNumber'
+  | 'billingAddress' | 'groupReterace' | 'groupMiraito' | 'groupAsset'
+  | 'priorGroupName' | 'newGroupName',
+  number
+>
+
+// アップロードされたCSVの見出し行から列位置を解決する。kintone側の列順変更
+// （フィールドの追加・並び替え等）があっても追従できるよう、固定の列番号には
+// 依存しない。「適用プラン」のみ同一見出しが2つ存在するため、出現順で
+// 1つ目を新規登録時（newPlanAtNew）、2つ目をプラン変更時（newPlanAtChange）
+// として扱う。責任者は本アプリのデータモデルでは扱わない（kintoneアプリの
+// 通知先設定がそのまま全行に出力されているだけで、レコードごとの業務データ
+// ではないため）。レコード番号（recordNumber）はkintoneIdとして保持し、
+// 再インポート時の重複判定（更新 or 新規追加）に使う
+const resolveColumns = (header: string[]): ColMap => {
+  const indexOf = (label: string, nth = 1): number => {
+    let count = 0
+    for (let i = 0; i < header.length; i++) {
+      if (header[i].trim() === label) { count++; if (count === nth) return i }
+    }
+    return -1
+  }
+  return {
+    recordNumber: indexOf('レコード番号'),
+    kumiaiName: indexOf('組合名'),
+    memberName: indexOf('組合員名'),
+    kana: indexOf('ふりがな'),
+    requestType: indexOf('依頼内容'),
+    mainDirector: indexOf('メインディレクター'),
+    subDirector: indexOf('サブディレクター'),
+    newPlanAtNew: indexOf('適用プラン', 1),
+    age: indexOf('年齢'),
+    planChangeEmail: indexOf('メールアドレス（プランをSプランからBプランに変更する方のみ）'),
+    currentPlan: indexOf('現在プラン'),
+    newPlanAtChange: indexOf('適用プラン', 2),
+    priorMainDirector: indexOf('変更前メインディレクター'),
+    newMainDirector: indexOf('変更後メインディレクター'),
+    priorSubDirector: indexOf('変更前サブディレクター'),
+    newSubDirector: indexOf('変更後サブディレクター'),
+    priorKumiaiName: indexOf('変更前組合名'),
+    newKumiaiName: indexOf('変更後組合名'),
+    applyMonth: indexOf('適用年月（〇〇年△月）'),
+    referrer: indexOf('紹介者'),
+    launchDate: indexOf('立上げ日'),
+    day100Date: indexOf('100日後の日付'),
+    day50Date: indexOf('50日後の日付'),
+    jaccsRegistered: indexOf('JACCS登録'),
+    selfIntroPosted: indexOf('自己紹介投稿'),
+    profileEdited: indexOf('プロフィール編集'),
+    priorOccupation: indexOf('サラリーの職業(新規登録時)'),
+    invoiceRegistered: indexOf('インボイスの登録'),
+    invoiceNumber: indexOf('インボイス番号'),
+    billingAddress: indexOf('請求書反映用の住所(郵便番号を含む)'),
+    groupReterace: indexOf('所属グループ[Reteraceグループ]'),
+    groupMiraito: indexOf('所属グループ[Miraitoグループ]'),
+    groupAsset: indexOf('所属グループ[Assetグループ]'),
+    priorGroupName: indexOf('変更前グループ名'),
+    newGroupName: indexOf('変更後グループ名'),
+    updatedByEmail: indexOf('更新者'),
+    createdByEmail: indexOf('作成者'),
+    updatedAt: indexOf('更新日時'),
+    createdAt: indexOf('作成日時'),
+  }
+}
+
+const REQUIRED_COLUMNS: (keyof ColMap)[] = ['recordNumber', 'kumiaiName', 'memberName', 'requestType']
 
 const TYPE_BY_LABEL: Record<string, KumiaiTransferType> =
   Object.fromEntries(Object.entries(KUMIAI_TRANSFER_TYPE_LABELS).map(([k, v]) => [v, k as KumiaiTransferType]))
 
 const handleDownloadTemplate = () => {
-  const headers = [
-    'レコード番号', '組合名', '組合員名', 'ふりがな', '依頼内容', '適用年月（〇〇年△月）',
-    'メインディレクター', 'サブディレクター', '適用プラン', '年齢',
-    'メールアドレス（プランをSプランからBプランに変更する方のみ）',
-    '変更前メインディレクター', '変更後メインディレクター', '変更前サブディレクター', '変更後サブディレクター',
-    '変更前組合名', '変更後組合名', '責任者', '更新者', '作成者', '更新日時', '作成日時',
-    '適用プラン', '現在プラン', '紹介者', '立上げ日', '100日後の日付', '50日後の日付',
-    'JACCS登録', '自己紹介投稿', 'プロフィール編集', 'サラリーの職業(新規登録時)',
-    'インボイスの登録', 'インボイス番号', '請求書反映用の住所(郵便番号を含む)',
-    '所属グループ[Reteraceグループ]', '所属グループ[Miraitoグループ]', '所属グループ[Assetグループ]',
-    '変更前グループ名', '変更後グループ名',
-  ]
-  const sample = Array(headers.length).fill('')
-  sample[COL.kumiaiName] = 'りらくす組合'
-  sample[COL.memberName] = '山田 一郎'
-  sample[COL.kana] = 'やまだ いちろう'
-  sample[COL.requestType] = '新規'
-  sample[COL.applyMonth] = '2027年1月'
-  sample[COL.age] = '30'
-  sample[COL.groupReterace] = '1'
-  const csv = [headers, sample].map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n')
+  const col = resolveColumns(TEMPLATE_HEADERS)
+  const sample = Array(TEMPLATE_HEADERS.length).fill('')
+  sample[col.kumiaiName] = 'りらくす組合'
+  sample[col.memberName] = '山田 一郎'
+  sample[col.kana] = 'やまだ いちろう'
+  sample[col.requestType] = '新規'
+  sample[col.applyMonth] = '2027年1月'
+  sample[col.age] = '30'
+  sample[col.groupReterace] = '1'
+  const csv = [TEMPLATE_HEADERS, sample].map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n')
   downloadCsv(csv, '組合所属変更_テンプレート.csv')
 }
 
@@ -76,12 +142,16 @@ const isDragging = ref(false)
 const parsing = ref(false)
 const parseError = ref('')
 const csvRows = ref<string[][]>([])
+const col = ref<ColMap | null>(null)
 const groupNameOptions = ref<string[]>([])
 const userByEmail = ref<Map<string, AppUser>>(new Map())
 const userByName = ref<Map<string, AppUser>>(new Map())
 const existingByKintoneId = ref<Map<string, string>>(new Map())
+const existingByCompositeKey = ref<Map<string, KumiaiTransferRecord[]>>(new Map())
 
 const normalizeName = (name: string): string => name.replace(/[\s\u3000]/g, '')
+const compositeKey = (kumiaiName: string, memberName: string, requestType: string): string =>
+  `${normalizeName(kumiaiName)}|${normalizeName(memberName)}|${requestType}`
 
 const loadFile = async (file: File) => {
   selectedFile.value = file
@@ -95,9 +165,26 @@ const loadFile = async (file: File) => {
     existingByKintoneId.value = new Map(
       existing.filter(r => r.kintoneId).map(r => [r.kintoneId!, r.id]),
     )
+    // kintoneId未設定（本機能導入前にインポート済み）の既存レコードは、
+    // 組合名・組合員名・依頼内容の組み合わせでのフォールバック照合用に集計する
+    const byKey = new Map<string, KumiaiTransferRecord[]>()
+    for (const r of existing) {
+      if (r.kintoneId) continue
+      const key = compositeKey(r.kumiaiName, r.memberName, r.requestType)
+      const arr = byKey.get(key) ?? []
+      arr.push(r)
+      byKey.set(key, arr)
+    }
+    existingByCompositeKey.value = byKey
 
     const text = await readCsvFile(file)
     const result = Papa.parse<string[]>(text, { header: false, skipEmptyLines: true })
+    const header = result.data[0] ?? []
+    const resolvedCol = resolveColumns(header)
+    const missing = REQUIRED_COLUMNS.filter(k => resolvedCol[k] === -1)
+    if (missing.length > 0) throw new Error(`CSVの見出しに必要な列が見つかりませんでした: ${missing.join('、')}`)
+    col.value = resolvedCol
+
     const rows = result.data.slice(1) // 先頭行（見出し）を除く
     if (rows.length === 0) throw new Error('CSVにデータ行が見つかりませんでした')
     csvRows.value = rows
@@ -153,7 +240,10 @@ const parseDateTime = (raw: string): Date | undefined => {
 const asProgress = (raw: string): KumiaiTransferProgress | undefined =>
   raw === '済' || raw === '未済' ? raw : undefined
 
-const previewRows = computed<PreviewRow[]>(() => csvRows.value.map((row) => {
+const previewRows = computed<PreviewRow[]>(() => {
+  const COL = col.value
+  if (!COL) return []
+  return csvRows.value.map((row) => {
   const get = (i: number) => (row[i] ?? '').trim()
 
   const requestType = TYPE_BY_LABEL[get(COL.requestType)]
@@ -214,12 +304,24 @@ const previewRows = computed<PreviewRow[]>(() => csvRows.value.map((row) => {
     newGroupName: get(COL.newGroupName) || undefined,
   }
 
+  // kintoneIdが一致すればそれを優先。一致しない場合（kintoneId導入前に
+  // インポート済みの過去データ）は、組合名・組合員名・依頼内容の組み合わせで
+  // フォールバック照合する。候補が複数あり一意に特定できない場合は自動更新
+  // せず、手動確認が必要なものとしてエラー扱いにする（新規の重複登録を防ぐ）
+  let existingId = kintoneId ? existingByKintoneId.value.get(kintoneId) : undefined
+  let ambiguous = false
+  if (!existingId) {
+    const fallbackKey = compositeKey(kumiaiName, memberName, requestType ?? '')
+    const candidates = existingByCompositeKey.value.get(fallbackKey)
+    if (candidates?.length === 1) existingId = candidates[0].id
+    else if (candidates && candidates.length > 1) ambiguous = true
+  }
+
   let error = ''
   if (!kumiaiName) error = '組合名が未入力です'
   else if (!memberName) error = '組合員名が未入力です'
   else if (!requestType) error = `依頼内容「${get(COL.requestType)}」が認識できません`
-
-  const existingId = kintoneId ? existingByKintoneId.value.get(kintoneId) : undefined
+  else if (ambiguous) error = '組合名・組合員名・依頼内容が同じ既存レコードが複数あり、更新先を自動特定できません（手動確認が必要です）'
 
   return {
     form,
@@ -234,7 +336,8 @@ const previewRows = computed<PreviewRow[]>(() => csvRows.value.map((row) => {
     valid: !error,
     error,
   }
-}))
+  })
+})
 
 const validCount = computed(() => previewRows.value.filter(r => r.valid).length)
 const errorCount = computed(() => previewRows.value.filter(r => !r.valid).length)
