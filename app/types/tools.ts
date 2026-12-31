@@ -161,8 +161,11 @@ export interface KumiaiTransferRecord {
   newGroupName?: string
 
   note?: string
+  kintoneId?: string          // kintoneのレコード番号。CSV再インポート時の重複判定に使う
   createdByUid: string
   createdByName: string
+  updatedByUid?: string
+  updatedByName?: string
   createdAt: Timestamp
   updatedAt: Timestamp
 }
@@ -171,6 +174,7 @@ export interface KumiaiTransferForm {
   requestType: KumiaiTransferType
   kumiaiName: string
   memberName: string
+  kintoneId?: string
   kana?: string
   age?: number
   applyMonth?: string

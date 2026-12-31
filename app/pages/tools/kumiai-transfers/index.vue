@@ -572,7 +572,10 @@ const PROGRESS_OPTIONS: KumiaiTransferProgress[] = ['未済', '済']
             </template>
           </div>
           <p v-if="r.note" class="text-xs text-gray-500 mt-1 whitespace-pre-line">{{ r.note }}</p>
-          <p class="text-xs text-gray-400 mt-1.5">{{ r.createdByName }} ・ {{ fmt(r.createdAt) }}</p>
+          <p class="text-xs text-gray-400 mt-1.5">{{ r.createdByName || '不明' }} ・ {{ fmt(r.createdAt) }}</p>
+          <p v-if="r.updatedByName && r.updatedByName !== r.createdByName" class="text-xs text-gray-400">
+            {{ r.updatedByName }}が更新 ・ {{ fmt(r.updatedAt) }}
+          </p>
         </div>
       </div>
     </div>

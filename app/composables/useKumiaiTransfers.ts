@@ -46,8 +46,11 @@ const toRecord = (id: string, data: DocumentData): KumiaiTransferRecord => ({
   priorGroupName:     data.priorGroupName,
   newGroupName:       data.newGroupName,
   note:               data.note,
+  kintoneId:          data.kintoneId,
   createdByUid:       data.createdByUid ?? '',
   createdByName:      data.createdByName ?? '',
+  updatedByUid:       data.updatedByUid,
+  updatedByName:      data.updatedByName,
   createdAt:          data.createdAt,
   updatedAt:          data.updatedAt,
 })
@@ -85,6 +88,7 @@ const buildPayload = (form: KumiaiTransferForm) => ({
   priorGroupName:     form.priorGroupName || '',
   newGroupName:       form.newGroupName || '',
   note:               form.note || '',
+  kintoneId:          form.kintoneId || '',
 })
 
 export const useKumiaiTransfers = () => {
@@ -120,6 +124,8 @@ export const useKumiaiTransfers = () => {
       ...buildPayload(form),
       createdByUid:  authStore.user?.uid ?? '',
       createdByName: authStore.user?.displayName ?? '',
+      updatedByUid:  authStore.user?.uid ?? '',
+      updatedByName: authStore.user?.displayName ?? '',
       createdAt:     serverTimestamp(),
       updatedAt:     serverTimestamp(),
     })
@@ -127,19 +133,26 @@ export const useKumiaiTransfers = () => {
     return ref.id
   }
 
-  // CSVインポート専用。作成者・作成日時を指定できる（過去データの移行時に、
-  // 実際の申請日時・申請者名をそのまま保持するため）。未指定の場合は
-  // インポートを実行した本人・実行時刻になる
+  // CSVインポート専用。作成者・更新者・作成日時・更新日時を指定できる（過去
+  // データの移行時に、実際の申請日時・申請者名・最終更新者名・更新日時を
+  // そのまま保持するため）。CSVのメールアドレスが現在のユーザーと一致しな
+  // かった場合（脱退済み等）は、呼び出し側が空文字を渡す想定で、その場合は
+  // インポート実行者で補完せずそのまま空にする
   const createFromImport = async (
     form: KumiaiTransferForm,
-    meta?: { createdByName?: string; createdAt?: Date },
+    meta?: {
+      createdByUid?: string; createdByName?: string; createdAt?: Date
+      updatedByUid?: string; updatedByName?: string; updatedAt?: Date
+    },
   ): Promise<string> => {
     const ref = await addDoc(col(), {
       ...buildPayload(form),
-      createdByUid:  authStore.user?.uid ?? '',
-      createdByName: meta?.createdByName || authStore.user?.displayName || '',
+      createdByUid:  meta?.createdByUid ?? '',
+      createdByName: meta?.createdByName ?? '',
+      updatedByUid:  meta?.updatedByUid ?? meta?.createdByUid ?? '',
+      updatedByName: meta?.updatedByName ?? meta?.createdByName ?? '',
       createdAt:     meta?.createdAt ? Timestamp.fromDate(meta.createdAt) : serverTimestamp(),
-      updatedAt:     serverTimestamp(),
+      updatedAt:     meta?.updatedAt ? Timestamp.fromDate(meta.updatedAt) : serverTimestamp(),
     })
     return ref.id
   }
@@ -147,7 +160,26 @@ export const useKumiaiTransfers = () => {
   const update = async (id: string, form: KumiaiTransferForm): Promise<void> => {
     await updateDoc(doc($db, 'kumiaiTransfers', id), {
       ...buildPayload(form),
-      updatedAt: serverTimestamp(),
+      updatedByUid:  authStore.user?.uid ?? '',
+      updatedByName: authStore.user?.displayName ?? '',
+      updatedAt:     serverTimestamp(),
+    })
+  }
+
+  // CSV再インポート専用。kintoneIdが一致した既存レコードを更新する。
+  // 作成者・作成日時（createdByUid/Name・createdAt）は初回インポート時のまま
+  // 保持し、更新者・更新日時のみCSVの値（未指定ならインポート実行時刻）で
+  // 上書きする
+  const updateFromImport = async (
+    id: string,
+    form: KumiaiTransferForm,
+    meta?: { updatedByUid?: string; updatedByName?: string; updatedAt?: Date },
+  ): Promise<void> => {
+    await updateDoc(doc($db, 'kumiaiTransfers', id), {
+      ...buildPayload(form),
+      updatedByUid:  meta?.updatedByUid ?? '',
+      updatedByName: meta?.updatedByName ?? '',
+      updatedAt:     meta?.updatedAt ? Timestamp.fromDate(meta.updatedAt) : serverTimestamp(),
     })
   }
 
@@ -155,5 +187,5 @@ export const useKumiaiTransfers = () => {
     await deleteDoc(doc($db, 'kumiaiTransfers', id))
   }
 
-  return { fetchAll, create, createFromImport, update, remove }
+  return { fetchAll, create, createFromImport, updateFromImport, update, remove }
 }

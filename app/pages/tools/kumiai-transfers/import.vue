@@ -13,21 +13,25 @@ import { useGroups } from '~/composables/useGroups'
 import { useUsers } from '~/composables/useUsers'
 import { KUMIAI_TRANSFER_TYPE_LABELS } from '~/types/tools'
 import type { KumiaiTransferForm, KumiaiTransferType, KumiaiTransferProgress } from '~/types/tools'
+import type { AppUser } from '~/types/user'
 
 definePageMeta({ middleware: ['auth', 'admin'] })
 
-const { createFromImport } = useKumiaiTransfers()
+const { fetchAll, createFromImport, updateFromImport } = useKumiaiTransfers()
 const { fetchGroups } = useGroups()
 const { fetchUsers } = useUsers()
 
-// kintoneエクスポートCSVの列位置（0始まり）。レコード番号・責任者・更新者・
-// 更新日時は本アプリのデータモデルでは扱わない（責任者はkintoneアプリの
-// 通知先設定がそのまま全行に出力されているだけで、レコードごとの業務データではないため）
+// kintoneエクスポートCSVの列位置（0始まり）。責任者は本アプリのデータ
+// モデルでは扱わない（kintoneアプリの通知先設定がそのまま全行に出力されて
+// いるだけで、レコードごとの業務データではないため）。
+// レコード番号（recordNumber）はkintoneIdとして保持し、再インポート時の
+// 重複判定（更新 or 新規追加）に使う
 const COL = {
-  kumiaiName: 1, memberName: 2, kana: 3, requestType: 4, applyMonth: 5,
+  recordNumber: 0, kumiaiName: 1, memberName: 2, kana: 3, requestType: 4, applyMonth: 5,
   mainDirector: 6, subDirector: 7, newPlanAtNew: 8, age: 9, planChangeEmail: 10,
   priorMainDirector: 11, newMainDirector: 12, priorSubDirector: 13, newSubDirector: 14,
-  priorKumiaiName: 15, newKumiaiName: 16, createdByEmail: 19, createdAt: 21,
+  priorKumiaiName: 15, newKumiaiName: 16, updatedByEmail: 18, createdByEmail: 19,
+  updatedAt: 20, createdAt: 21,
   newPlanAtChange: 22, currentPlan: 23, referrer: 24, launchDate: 25, day100Date: 26,
   day50Date: 27, jaccsRegistered: 28, selfIntroPosted: 29, profileEdited: 30,
   priorOccupation: 31, invoiceRegistered: 32, invoiceNumber: 33, billingAddress: 34,
@@ -73,16 +77,24 @@ const parsing = ref(false)
 const parseError = ref('')
 const csvRows = ref<string[][]>([])
 const groupNameOptions = ref<string[]>([])
-const userByEmail = ref<Map<string, string>>(new Map())
+const userByEmail = ref<Map<string, AppUser>>(new Map())
+const userByName = ref<Map<string, AppUser>>(new Map())
+const existingByKintoneId = ref<Map<string, string>>(new Map())
+
+const normalizeName = (name: string): string => name.replace(/[\s\u3000]/g, '')
 
 const loadFile = async (file: File) => {
   selectedFile.value = file
   parsing.value = true
   parseError.value = ''
   try {
-    const [groups, users] = await Promise.all([fetchGroups(), fetchUsers()])
+    const [groups, users, existing] = await Promise.all([fetchGroups(), fetchUsers(), fetchAll()])
     groupNameOptions.value = groups.map(g => g.name)
-    userByEmail.value = new Map(users.map(u => [u.email.toLowerCase(), u.displayName]))
+    userByEmail.value = new Map(users.filter(u => u.email).map(u => [u.email.toLowerCase(), u]))
+    userByName.value = new Map(users.map(u => [normalizeName(u.displayName), u]))
+    existingByKintoneId.value = new Map(
+      existing.filter(r => r.kintoneId).map(r => [r.kintoneId!, r.id]),
+    )
 
     const text = await readCsvFile(file)
     const result = Papa.parse<string[]>(text, { header: false, skipEmptyLines: true })
@@ -109,8 +121,14 @@ const onDrop = (e: DragEvent) => {
 // ── Step2: プレビュー・検証 ──────────────────────────────────────
 interface PreviewRow {
   form: KumiaiTransferForm
+  createdByUid: string
   createdByName: string
   createdAt?: Date
+  updatedByUid: string
+  updatedByName: string
+  updatedAt?: Date
+  status: 'new' | 'duplicate'
+  existingId?: string
   valid: boolean
   error: string
 }
@@ -125,11 +143,12 @@ const parseDate = (raw: string): string => {
   const m = /^(\d{4})\/(\d{1,2})\/(\d{1,2})$/.exec(raw.trim())
   return m ? `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` : ''
 }
-// 「2026/12/28 10:33」→ Date
+// 「2026/12/28 10:33」「2026-12-28 10:33:00」等、区切り文字（/ または -）・
+// 秒の有無の揺れを許容してDateに変換する
 const parseDateTime = (raw: string): Date | undefined => {
-  const m = /^(\d{4})\/(\d{1,2})\/(\d{1,2}) (\d{1,2}):(\d{2})$/.exec(raw.trim())
+  const m = /^(\d{4})[/-](\d{1,2})[/-](\d{1,2})[T ](\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(raw.trim())
   if (!m) return undefined
-  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]))
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6] ?? 0))
 }
 const asProgress = (raw: string): KumiaiTransferProgress | undefined =>
   raw === '済' || raw === '未済' ? raw : undefined
@@ -147,13 +166,24 @@ const previewRows = computed<PreviewRow[]>(() => csvRows.value.map((row) => {
   if (get(COL.groupMiraito) === '1') groupNames.push('Miraitoグループ')
   if (get(COL.groupAsset) === '1') groupNames.push('Assetグループ')
 
-  const createdByEmail = get(COL.createdByEmail).toLowerCase()
-  const createdByName = userByEmail.value.get(createdByEmail) || createdByEmail
+  // メールアドレスで一致しない場合は氏名でも照合する（CSVの列に氏名が
+  // 入っているケースへの対応）。どちらにも一致しなければ、脱退済み等で
+  // 判別できない人物として空欄のまま登録する（インポート実行者を代わりに
+  // 設定することはしない）
+  const resolveUser = (raw: string): AppUser | undefined => {
+    const v = raw.trim()
+    if (!v) return undefined
+    return userByEmail.value.get(v.toLowerCase()) ?? userByName.value.get(normalizeName(v))
+  }
+  const createdByUser = resolveUser(get(COL.createdByEmail))
+  const updatedByUser = resolveUser(get(COL.updatedByEmail))
+  const kintoneId = get(COL.recordNumber) || undefined
 
   const form: KumiaiTransferForm = {
     requestType: requestType ?? 'new',
     kumiaiName,
     memberName,
+    kintoneId,
     kana: get(COL.kana) || undefined,
     age: ageRaw ? Number(ageRaw) : undefined,
     applyMonth: parseApplyMonth(get(COL.applyMonth)) || undefined,
@@ -189,11 +219,27 @@ const previewRows = computed<PreviewRow[]>(() => csvRows.value.map((row) => {
   else if (!memberName) error = '組合員名が未入力です'
   else if (!requestType) error = `依頼内容「${get(COL.requestType)}」が認識できません`
 
-  return { form, createdByName, createdAt: parseDateTime(get(COL.createdAt)), valid: !error, error }
+  const existingId = kintoneId ? existingByKintoneId.value.get(kintoneId) : undefined
+
+  return {
+    form,
+    createdByUid:   createdByUser?.uid ?? '',
+    createdByName:  createdByUser?.displayName ?? '',
+    createdAt:      parseDateTime(get(COL.createdAt)),
+    updatedByUid:   updatedByUser?.uid ?? '',
+    updatedByName:  updatedByUser?.displayName ?? '',
+    updatedAt:      parseDateTime(get(COL.updatedAt)),
+    status:         existingId ? 'duplicate' : 'new',
+    existingId,
+    valid: !error,
+    error,
+  }
 }))
 
 const validCount = computed(() => previewRows.value.filter(r => r.valid).length)
 const errorCount = computed(() => previewRows.value.filter(r => !r.valid).length)
+const newCount = computed(() => previewRows.value.filter(r => r.valid && r.status === 'new').length)
+const duplicateCount = computed(() => previewRows.value.filter(r => r.valid && r.status === 'duplicate').length)
 
 // ── Step3: インポート実行 ────────────────────────────────────────
 const importing = ref(false)
@@ -211,7 +257,15 @@ const handleImport = async () => {
   for (let i = 0; i < targetRows.length; i += CONCURRENCY) {
     const chunk = targetRows.slice(i, i + CONCURRENCY)
     const results = await Promise.allSettled(
-      chunk.map(row => createFromImport(row.form, { createdByName: row.createdByName, createdAt: row.createdAt })),
+      chunk.map(row => row.status === 'duplicate'
+        ? updateFromImport(row.existingId!, row.form, {
+            updatedByUid: row.updatedByUid, updatedByName: row.updatedByName, updatedAt: row.updatedAt,
+          })
+        : createFromImport(row.form, {
+            createdByUid: row.createdByUid, createdByName: row.createdByName, createdAt: row.createdAt,
+            updatedByUid: row.updatedByUid, updatedByName: row.updatedByName, updatedAt: row.updatedAt,
+          }),
+      ),
     )
     results.forEach((r) => { if (r.status === 'fulfilled') success++; else errorN++ })
   }
@@ -317,7 +371,11 @@ const handleImport = async () => {
       <div class="flex flex-wrap gap-3">
         <div class="flex items-center gap-1.5 rounded-lg bg-green-50 px-3 py-2 text-sm font-medium text-green-700">
           <Icon name="heroicons:check-circle" class="h-4 w-4" />
-          {{ validCount }}件 インポート可能
+          {{ newCount }}件 新規追加
+        </div>
+        <div v-if="duplicateCount > 0" class="flex items-center gap-1.5 rounded-lg bg-blue-50 px-3 py-2 text-sm font-medium text-blue-700">
+          <Icon name="heroicons:arrow-path-rounded-square" class="h-4 w-4" />
+          {{ duplicateCount }}件 既存レコードを更新
         </div>
         <div v-if="errorCount > 0" class="flex items-center gap-1.5 rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-600">
           <Icon name="heroicons:exclamation-circle" class="h-4 w-4" />
@@ -342,8 +400,11 @@ const handleImport = async () => {
                 <span v-if="!row.valid" class="inline-flex items-center gap-1 text-xs text-red-600">
                   <Icon name="heroicons:exclamation-triangle" class="h-3.5 w-3.5" /> エラー
                 </span>
+                <span v-else-if="row.status === 'duplicate'" class="inline-flex items-center gap-1 text-xs text-blue-600">
+                  <Icon name="heroicons:arrow-path-rounded-square" class="h-3.5 w-3.5" /> 更新
+                </span>
                 <span v-else class="inline-flex items-center gap-1 text-xs text-green-600">
-                  <Icon name="heroicons:check" class="h-3.5 w-3.5" /> OK
+                  <Icon name="heroicons:check" class="h-3.5 w-3.5" /> 新規
                 </span>
               </td>
               <td class="px-3 py-2 text-gray-600">{{ KUMIAI_TRANSFER_TYPE_LABELS[row.form.requestType] }}</td>
@@ -371,8 +432,10 @@ const handleImport = async () => {
       <div v-if="!importDone" class="space-y-4">
         <div class="rounded-xl bg-amber-50 border border-amber-200 p-4 text-sm text-amber-800">
           <Icon name="heroicons:exclamation-triangle" class="h-4 w-4 inline mr-1" />
-          インポートを実行すると、<strong>{{ validCount }}件</strong>のレコードが追加されます。この操作は取り消せません。
-          作成者・作成日時はCSVの値（作成者のメールアドレス・作成日時）をできる限りそのまま使用します。
+          インポートを実行すると、<strong>{{ newCount }}件</strong>のレコードが新規追加され、
+          <strong>{{ duplicateCount }}件</strong>の既存レコード（レコード番号が一致）が更新されます。この操作は取り消せません。
+          作成者・更新者・作成日時・更新日時はCSVの値（メールアドレス・日時）をできる限りそのまま使用し、
+          現在のユーザーと一致しない場合（脱退済み等）は空欄のまま登録します。
         </div>
 
         <div class="flex justify-between">
