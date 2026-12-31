@@ -2,7 +2,6 @@
 import { useAuthStore } from '~/stores/auth'
 import { PWA_UPDATING_KEY } from '~/utils/pwaUpdating'
 
-const { initAuth } = useAuth()
 const { initialized } = useCurrentUser()
 const { pageKey, isRefreshing } = useSoftRefresh()
 const route = useRoute()
@@ -12,10 +11,9 @@ const authStore = useAuthStore()
 // 既知のWebKit不具合の緩和策（詳細はcomposable内のコメント参照）
 onMounted(() => { useIosStandaloneKeyboardFix() })
 
-// SPA mode: Firebase plugin is always available on client
-// ここでawaitすると解決するまでスプラッシュ含め何も描画されなくなり、初回表示が
-// 実際より重く感じられるため、あえて待たずに呼び出す（完了はinitializedの変化で検知する）
-initAuth()
+// initAuth()はplugins/authInit.client.tsで呼び出す（app.vueのマウントは
+// ルートミドルウェアの解決より後になるため、ここで呼ぶとwaitForAuthInitと
+// 互いに待ち合って進まなくなる。詳細はそのプラグイン内のコメント参照）
 
 // PWAの更新ボタン（UpdateAvailableBanner）押下によるリロードかどうか。
 // この場合だけは、initializedの4秒タイムアウトで早期にスプラッシュを解除
