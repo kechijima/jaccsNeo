@@ -11,7 +11,7 @@ definePageMeta({ middleware: ['auth'] })
 
 const route = useRoute()
 const spaceId = computed(() => route.params.spaceId as string)
-const { fetchSpace, updateSpace, fetchPost, createPost, updatePost, pinPost, deleteAllPostsInSpace } = useSpaces()
+const { fetchSpace, updateSpace, fetchPost, createPost, updatePost, pinPost, unpinAndDeletePost, deleteAllPostsInSpace } = useSpaces()
 const { uploadImage } = useStorage()
 const { isSystemAdmin } = usePermission()
 const { ensureLoaded: ensureGroupLabelsLoaded } = useGroupLabels()
@@ -158,6 +158,24 @@ const handleSaveThumbnail = async () => {
     thumbnailError.value = e.message ?? 'サムネイルの保存に失敗しました'
   } finally {
     thumbnailSaving.value = false
+  }
+}
+
+const thumbnailDeleting = ref(false)
+
+const handleDeleteThumbnail = async () => {
+  if (!pinnedPostId.value || thumbnailDeleting.value) return
+  if (!confirm('ピン留め投稿を削除しますか？この操作は取り消せません。')) return
+  thumbnailDeleting.value = true
+  thumbnailError.value = ''
+  try {
+    await unpinAndDeletePost(spaceId.value, pinnedPostId.value)
+    pinnedPostId.value = ''
+    thumbnailContent.value = ''
+  } catch (e: any) {
+    thumbnailError.value = e.message ?? 'ピン留め投稿の削除に失敗しました'
+  } finally {
+    thumbnailDeleting.value = false
   }
 }
 
@@ -457,7 +475,17 @@ const handleSave = async () => {
 
         <RichTextEditor v-model="thumbnailContent" placeholder="ピン留めする内容を入力してください..." class="min-h-[140px]" upload-path-prefix="richtext/posts" />
 
-        <div class="flex justify-end">
+        <div class="flex justify-end gap-2">
+          <button
+            v-if="pinnedPostId"
+            type="button"
+            class="rounded-lg border border-red-300 px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-50 transition disabled:opacity-50"
+            :disabled="thumbnailDeleting"
+            @click="handleDeleteThumbnail"
+          >
+            <Icon v-if="thumbnailDeleting" name="heroicons:arrow-path" class="h-4 w-4 animate-spin mr-1 inline" />
+            削除する
+          </button>
           <button
             type="button"
             class="btn-primary"

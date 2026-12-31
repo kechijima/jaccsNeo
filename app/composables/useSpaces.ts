@@ -341,6 +341,13 @@ export const useSpaces = () => {
     })
   }
 
+  // ===== ピン留め解除（スペース設定のサムネイル削除用。投稿自体も削除する） =====
+  // deletePost()は公開済み投稿のpostCountを正しく減算するため、それを再利用する
+  const unpinAndDeletePost = async (spaceId: string, postId: string): Promise<void> => {
+    await deletePost(spaceId, postId)
+    await updateDoc(doc($db, 'spaces', spaceId), { pinnedPostId: '' })
+  }
+
   // ===== リアクション（戻り値: 反応後の状態。true = 追加した / false = 解除した） =====
   const toggleReaction = async (spaceId: string, postId: string, emoji: string): Promise<boolean> => {
     const reactionRef = doc($db, 'spaces', spaceId, 'posts', postId, 'reactions', `${authStore.user?.uid}_${emoji}`)
@@ -472,6 +479,7 @@ export const useSpaces = () => {
     deleteAllPostsInSpace,
     syncPostCount,
     pinPost,
+    unpinAndDeletePost,
     toggleReaction,
     fetchReactorUids,
     fetchComments,
