@@ -15,6 +15,7 @@ const typeIconMap: Record<string, { icon: string; iconColor: string }> = {
   system:            { icon: 'heroicons:megaphone',               iconColor: 'bg-gray-100 text-gray-600' },
   customer_assigned: { icon: 'heroicons:user-plus',               iconColor: 'bg-blue-100 text-blue-600' },
   mention:           { icon: 'heroicons:at-symbol',               iconColor: 'bg-rose-100 text-rose-600' },
+  stale_case_alert:  { icon: 'heroicons:clock',                   iconColor: 'bg-amber-100 text-amber-600' },
 }
 
 const notifications = ref<Notification[]>([])

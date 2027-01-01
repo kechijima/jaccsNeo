@@ -11,6 +11,7 @@ export type NotificationType =
   | 'mention'
   | 'app_assigned'
   | 'app_status_changed'
+  | 'stale_case_alert'
 
 // 通知カテゴリごとの受信設定（マイページ／設定画面で変更する）
 export interface NotificationPrefs {
@@ -46,6 +47,7 @@ const TYPE_TO_PREF_KEY: Record<NotificationType, keyof NotificationPrefs> = {
   system:             'system',
   app_assigned:       'app',
   app_status_changed: 'app',
+  stale_case_alert:   'system',
 }
 
 // 通知を作成してよいか（該当カテゴリの設定がオフでないか）を判定する。未設定時はtrue扱い

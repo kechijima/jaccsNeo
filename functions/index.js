@@ -331,7 +331,9 @@ exports.sendPushOnNotificationCreate = onDocumentCreated('notifications/{uid}/it
 // types/notification.tsのTYPE_TO_PREF_KEYで'mention'/'system'カテゴリに
 // 対応する実際のtype値。Gmail（個人アカウント）の1日あたりの送信数制限
 // （概ね500通程度）を踏まえ、送信頻度の高いコメント・イベント・案件担当等は
-// 対象外とする
+// 対象外とする。'stale_case_alert'（放置案件の一括検出バッチ）も、件数が
+// 多いと一度に大量送信されて送信上限に達し、他の通知まで送れなくなる
+// 事故が実際に発生したため、意図的にここへ含めない
 const EMAIL_NOTIFICATION_TYPES = new Set(['mention', 'customer_assigned', 'system'])
 
 // notifications/{uid}/items にドキュメントが作成されるたびに、対象ユーザーの
@@ -457,8 +459,12 @@ exports.checkStaleServiceCases = onSchedule({ schedule: '0 9 * * *', timeZone: '
 
       for (const uid of recipientUids) {
         if (!(await isNotifiable(uid))) continue
+        // 'system'ではなく専用のtypeにする（EMAIL_NOTIFICATION_TYPESに含めず
+        // メール送信の対象から外すため。1日分の放置案件をまとめて検出する
+        // バッチ処理のため、件数が多いとGmailの送信上限（550 5.4.5）に
+        // 達してしまい、他の重要なメール通知まで送れなくなる事象が発生した）
         await db.collection('notifications').doc(uid).collection('items').add({
-          type: 'system',
+          type: 'stale_case_alert',
           title: '案件が一定期間更新されていません',
           body: `${customerName}様の「${app.name}」案件が、ステータス「${statusLabel}」のまま${app.staleAlertDays}日以上更新されていません。`,
           linkUrl: `/customers/${customerRef.id}/services/${app.sourceServiceType}/${caseDoc.id}`,
