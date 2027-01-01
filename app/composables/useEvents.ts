@@ -44,11 +44,20 @@ export const useEvents = () => {
 
   // ===== イベント一覧 =====
   const fetchEvents = async (opts?: { upcoming?: boolean }): Promise<EventSummary[]> => {
-    const constraints: any[] = [orderBy('startAt', opts?.upcoming ? 'asc' : 'desc'), limit(50)]
+    const constraints: any[] = [orderBy('startAt', opts?.upcoming ? 'asc' : 'desc')]
 
     if (opts?.upcoming) {
+      // 今後の予定を新しい順に少数だけ使う用途（ポータルトップ等）なので件数を絞ってよい
       constraints.unshift(where('startAt', '>=', Timestamp.now()))
+      constraints.push(limit(50))
     }
+    // opts.upcomingを指定しない呼び出し（カレンダー画面・スペース設定の連動先選択等）は
+    // 全イベントが対象で、日付での絞り込みを一切行わない。ここにlimit(50)を付けていた
+    // ため、全イベント数が50件を超えると、startAtが古い順にイベントが取得結果から
+    // 漏れるようになっていた。特に「会議」種別の繰り返しイベントは開始日（startAt）が
+    // 何ヶ月も前のままになるため真っ先に対象外となり、件数が増えるにつれて過去に登録した
+    // 会議カレンダーが（実際には削除されていないのに）画面上に一切表示されなくなる、
+    // という不具合が発生していた
 
     const q = query(eventsCol(), ...constraints)
     const snap = await getDocs(q)
