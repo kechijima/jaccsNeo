@@ -46,7 +46,14 @@ messaging.onBackgroundMessage((payload) => {
   const body = payload.data?.body ?? ''
   const link = payload.data?.link ?? '/notifications'
   const icon = payload.data?.icon ?? '/icons/icon-192.png'
-  self.registration.showNotification(title, {
+  // showNotification()が返すPromiseをここで必ずreturnする。onBackgroundMessageの
+  // 内部実装はこのコールバックの戻り値を（Promiseであれば）event.waitUntil()に
+  // 渡して処理の完了を待つ作りになっている。returnせず呼びっぱなしにすると、
+  // 内部のwaitUntilがこの非同期処理を待たないまま完了したと判断し、端末が
+  // busyな状況などではshowNotification()の完了前にService Worker自体が
+  // 終了させられ、通知が表示されないことがある（FCM送信自体は成功と記録されるため、
+  // サーバー側のログだけでは気づけない典型的な落とし穴）
+  return self.registration.showNotification(title, {
     body,
     icon,
     // badgeはAndroidのステータスバー等で単色マスク表示される小さいアイコン用で、
