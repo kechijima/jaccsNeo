@@ -289,7 +289,13 @@ exports.sendPushOnNotificationCreate = onDocumentCreated('notifications/{uid}/it
   const userSnap = await db.doc(`users/${uid}`).get()
   // 同一トークン文字列が配列に重複して入っていた場合に備え、念のため重複排除する
   const tokens = [...new Set(userSnap.data()?.fcmTokens ?? [])]
-  if (tokens.length === 0) return
+  if (tokens.length === 0) {
+    // 以前はここを無言でreturnしていたため、「関数はエラーなく完了しているのに
+    // push通知が届かない」場合に、そもそも送信先トークンが0件だったのか、
+    // 送信はしたが端末側に届かなかったのかが、ログから区別できなかった
+    console.log(`[push] ${uid} 宛のFCMトークンが登録されていないため送信をスキップしました`)
+    return
+  }
 
   const link = data.linkUrl ?? '/notifications'
 
@@ -311,11 +317,16 @@ exports.sendPushOnNotificationCreate = onDocumentCreated('notifications/{uid}/it
     },
   })
 
+  console.log(`[push] ${uid} 宛に${tokens.length}件のトークンへ送信（成功${response.successCount}件・失敗${response.failureCount}件）`)
+
   // 失効・無効になったトークンは以降送信対象から除外する
   const invalidTokens = []
   response.responses.forEach((res, idx) => {
     if (res.success) return
     const code = res.error?.code
+    // 無効トークン以外の失敗（送信自体はFCMに受理されたが、何らかの理由で
+    // 届かなかったケースの切り分け用。これまでログに一切残っていなかった）
+    console.log(`[push] ${uid} のトークンへの送信に失敗: ${code ?? '不明なエラー'} / ${res.error?.message ?? ''}`)
     if (code === 'messaging/invalid-registration-token' || code === 'messaging/registration-token-not-registered') {
       invalidTokens.push(tokens[idx])
     }
